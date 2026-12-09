@@ -178,6 +178,7 @@ def neo_select(dist, idx, n_alpha, n_beta, return_info=False, t2_hint=None):
         t1 = float(d1.max()) if n else -np.inf
     elif n1 > 0:
         first = np.argpartition(d1, n1 - 1)[:n1]
+        first = first[np.isfinite(d1[first])]  # never select an unavailable pair
         mask[first, 0] = True
         t1 = float(d1[first].max())
     else:

@@ -269,6 +269,10 @@ class NeoEmeansTorch(NeoEmeans):
             self._lt1 = torch.log(t1.clamp_min(1e-30))
             self._lt2 = torch.log(t2.clamp_min(1e-30))
             return mask
+        if torch.is_tensor(self._lt1):
+            self._lt1 = self._lt1.clamp(-69.0, 88.0)
+        if torch.is_tensor(self._lt2):
+            self._lt2 = self._lt2.clamp(-69.0, 88.0)
         t1, t2 = torch.exp(self._lt1), torch.exp(self._lt2)
         mask = dist <= t2
         p1 = dist[:, 0] <= t1
@@ -442,6 +446,10 @@ class NeoEmeansTorch(NeoEmeans):
 
             def search_rows(rows_, mm):
                 return _topm(x_t[order[rows_]], C, Cn, mm, self.precision)
+
+            if rows[-1] < n:  # fractional budget below one pass: search the unvisited rows
+                rest = torch.arange(rows[-1], n, device=dev)
+                last_dist[rest], last_idx[rest] = search_rows(rest, m)
 
             if dev.type == "mps":  # int32 bit views + many syncs: host selection is faster
                 def search_np(rows_, mm):

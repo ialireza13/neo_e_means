@@ -103,3 +103,22 @@ def test_emeans_tensor_drop_in(device):
     assert em.memberships.nnz == 23000
     d_, a_ = em.assign(xt[:100])
     assert a_.shape == (100,) and d_.device.type == xt.device.type
+
+
+def _fuzz_cases():
+    import sys, os
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_fuzz import _cases
+    return list(_cases(25, seed=1))
+
+
+@pytest.mark.parametrize("case", _fuzz_cases(), ids=lambda c: "case%d" % c[0])
+def test_torch_invariants(case):
+    _, n, d, k, alpha, beta, kw = case
+    rng = np.random.default_rng(n)
+    X = (rng.standard_normal((n, d)) * rng.uniform(0.1, 5)).astype("f4")
+    em = NeoEmeansTorch(d, k, alpha, beta, device=DEVICES[-1], precision="fp32", **kw)
+    C, U = em.train(X)
+    assert np.isfinite(C).all()
+    assert U.nnz == min(n + int(round(alpha * n)), n * k)
+    assert (np.diff(U.indptr) == 0).sum() <= int(round(beta * n))

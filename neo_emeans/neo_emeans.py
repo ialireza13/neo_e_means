@@ -73,9 +73,10 @@ def _select_pieces(n, pieces, n_alpha, n_beta, t2_hint=None):
     n1 = n - n_beta
     primary = np.zeros(n, dtype=bool)
     if n1 >= n:
-        primary[:] = True
+        primary[:] = np.isfinite(d1)
     elif n1 > 0:
-        primary[np.argpartition(d1, n1 - 1)[:n1]] = True
+        first = np.argpartition(d1, n1 - 1)[:n1]
+        primary[first[np.isfinite(d1[first])]] = True
     masks, rems = [], []
     for p, (rows, dist, _) in enumerate(pieces):
         live = owner[rows] == p
@@ -370,6 +371,11 @@ class NeoEmeans:
                             if np.isfinite(info["t2"]) else -math.inf)
             self._t1 = True
             return mask, int(mask.all(axis=1).sum())
+        # keep the cut-offs inside the float32 range of the distances
+        for name in ("_log_t1", "_log_t2"):
+            v = getattr(self, name)
+            if np.isfinite(v):
+                setattr(self, name, min(max(v, -69.0), 88.0))
         t1 = math.exp(self._log_t1) if np.isfinite(self._log_t1) else math.inf
         t2 = math.exp(self._log_t2) if np.isfinite(self._log_t2) else -math.inf
         mask = threshold_select(dist, t1, t2)
@@ -534,6 +540,9 @@ class NeoEmeans:
         if self.finalize:
             # candidates are stored in the last epoch's visiting order
             search = lambda rows, mm: topm_search(x[order[rows]], self._C, mm, backend=self.backend)
+            if rows[-1] < n:  # fractional budget below one pass: search the unvisited rows
+                rest = np.arange(rows[-1], n)
+                last_dist[rest, :m], last_idx[rest, :m] = search(rest, m)
             U_visit, info = exact_global_select(
                 last_dist, last_idx, k, int(round(self.alpha * n)),
                 int(round(self.beta * n)), search)
