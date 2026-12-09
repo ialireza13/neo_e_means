@@ -1,0 +1,1 @@
+neoem-cuda     n=10000000  k=1024  T=3    seed=0     3.95s  train 32.75113  test 32.74848  F1 0.9480  out 1.000

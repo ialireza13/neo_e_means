@@ -163,3 +163,10 @@ neoem-cuda     n=10000000  k=1024  T=3    seed=1     4.13s  train 32.75330  test
 neoem-cuda     n=10000000  k=1024  T=5    seed=1     5.24s  train 32.75023  test 32.75045  F1 0.9504  out 1.000
 neoem-thr-cuda n=10000000  k=1024  T=3    seed=1     3.58s  train 32.74608  test 32.74629  F1 0.9472  out 1.000
 neoem-cuda-fp32 n=10000000  k=1024  T=3    seed=1     3.95s  train 32.74821  test 32.74689  F1 0.9483  out 1.000
+neoem-cuda     n=100000000 k=4096  T=1    seed=0    32.70s  train 32.53522  test 32.49214  F1 0.6781  out 1.000
+neoem-cuda     n=100000000 k=4096  T=2    seed=0    35.57s  train 32.21343  test 32.17188  F1 0.8500  out 1.000
+neoem-cuda     n=100000000 k=4096  T=3    seed=0    48.54s  train 32.13283  test 32.08929  F1 0.9316  out 1.000
+neoem-thr-cuda n=100000000 k=4096  T=3    seed=0    47.30s  train 32.14087  test 32.09686  F1 0.9306  out 1.000
+neoem-cuda-fp32 n=100000000 k=4096  T=3    seed=0    83.28s  train 32.13278  test 32.08917  F1 0.9333  out 1.000
+emeans-cuda    n=100000000 k=4096  T=3    seed=0   945.92s  train 33.01564  test 32.97666  F1 0.6797  out 1.000
+neoem          n=100000000 k=4096  T=1    seed=0  1111.83s  train 32.53325  test 32.48921  F1 0.6779  out 1.000

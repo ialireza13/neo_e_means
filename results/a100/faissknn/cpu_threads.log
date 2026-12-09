@@ -1,0 +1,10 @@
+emeans         n=1000000   k=1024  T=3    seed=0    13.57s  train 67.18918  test 67.57696  F1 0.5175  out 1.000
+neoem          n=1000000   k=1024  T=3    seed=0    12.36s  train 66.46761  test 66.88014  F1 0.6016  out 1.000
+emeans         n=1000000   k=1024  T=3    seed=0    12.42s  train 67.15341  test 67.53331  F1 0.5274  out 1.000
+neoem          n=1000000   k=1024  T=3    seed=0    11.58s  train 66.46761  test 66.88014  F1 0.6016  out 1.000
+emeans         n=1000000   k=1024  T=3    seed=0     9.60s  train 67.15341  test 67.53331  F1 0.5274  out 1.000
+neoem          n=1000000   k=1024  T=3    seed=0     7.19s  train 66.46761  test 66.88014  F1 0.6016  out 1.000
+emeans         n=1000000   k=1024  T=3    seed=0    10.11s  train 67.18383  test 67.55908  F1 0.5240  out 1.000
+neoem          n=1000000   k=1024  T=3    seed=0     9.51s  train 66.46761  test 66.88014  F1 0.6016  out 1.000
+emeans         n=1000000   k=1024  T=3    seed=0    13.47s  train 67.15457  test 67.53759  F1 0.5280  out 1.000
+neoem          n=1000000   k=1024  T=3    seed=0     9.30s  train 66.46761  test 66.88014  F1 0.6016  out 1.000

@@ -1,0 +1,4 @@
+neoem-numpy    n=1000000   k=256   T=1    seed=0     1.85s  train 33.46793  test 33.48012  F1 0.8136  out 1.000
+neoem-numpy    n=1000000   k=256   T=3    seed=0     3.95s  train 33.24515  test 33.26346  F1 0.9544  out 1.000
+neoem-numpy    n=1000000   k=1024  T=1    seed=0     5.00s  train 138.29093  test 138.74976  F1 0.0450  out 0.999
+neoem-numpy    n=1000000   k=1024  T=3    seed=0    13.65s  train 135.68438  test 136.74961  F1 0.0902  out 1.000

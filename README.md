@@ -26,8 +26,8 @@ U_new = em.assign_neo(x_new)          # exact NEO memberships of new data
 ## Install
 
 ```bash
-pip install neo-e-means                 # NumPy/SciPy only (pure NumPy kernels)
-pip install "neo-e-means[faiss]"        # + faiss-cpu: fast multithreaded CPU kernels (recommended)
+pip install neo-e-means                 # NumPy/SciPy only: multithreaded CPU kernels
+pip install "neo-e-means[faiss]"        # + faiss-cpu: slightly faster per-batch statistics
 pip install "neo-e-means[torch]"        # + torch: CUDA (fused Triton kernel) and Apple MPS
 ```
 
@@ -111,6 +111,10 @@ iterations of full-batch NEO-K-Means):
 |---|---|---|---|
 | 10⁶, 256 | 29.1 s, F1 0.896 | 3.5 s, −0.27%, F1 0.961 | 0.29 s, −0.26%, F1 0.960 |
 | 10⁷, 1024 | 708 s, F1 0.851 | 60 s (T=2), −0.16%, F1 0.946 | 3.0 s (T=2), −0.16%, F1 0.946 |
+| 10⁸, 4096 | (not run: hours) | 1112 s (T=1), F1 0.678 | 48.5 s (T=3), F1 0.932 |
+
+CPU times above are from v0.1.0. The v0.1.1 CPU kernel is 1–6× faster, with the most gain at
+large k ([RESULTS.md §3](https://github.com/ialireza13/neo_e_means/blob/main/RESULTS.md#3-cpu-only)).
 
 On the paper's real datasets it matches NEO-K-Means and the published F1 (yeast 0.373 vs
 0.366, music 0.554 vs 0.550 with the paper's α heuristic).

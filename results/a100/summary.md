@@ -100,12 +100,24 @@ Objective = exact NEO objective of the final centroids per point (lower is bette
 | NEO-e-means (CPU, faiss) T=5 | 131.85 | 32.7502 | -0.11% | 32.7449 | 0.9506 | 1.000 |
 | NEO-e-means (A100, TF32) T=1 | 2.46 | 33.1555 | +1.13% | 33.1397 | 0.7197 | 1.000 |
 | NEO-e-means (A100, TF32) T=2 | 2.98 | 32.7319 | -0.16% | 32.7271 | 0.9461 | 1.000 |
-| NEO-e-means (A100, TF32) T=3 | 71.92 | 32.7526 | -0.10% | 32.7506 | 0.9475 | 1.000 |
+| NEO-e-means (A100, TF32) T=3 | 4.04 | 32.7522 | -0.10% | 32.7514 | 0.9474 | 1.000 |
 | NEO-e-means (A100, TF32) T=5 | 5.46 | 32.7511 | -0.10% | 32.7487 | 0.9503 | 1.000 |
 | NEO-e-means (A100, FP32) T=3 | 3.97 | 32.7494 | -0.11% | 32.7454 | 0.9489 | 1.000 |
 | NEO-e-means threshold (CPU) T=3 | 90.97 | 32.7497 | -0.11% | 32.7474 | 0.9444 | 1.000 |
 | NEO-e-means threshold (A100, TF32) T=3 | 3.60 | 32.7462 | -0.12% | 32.7444 | 0.9477 | 1.000 |
 | NEO-K-Means (full batch, 25 it, CPU) | 708.00 | 32.7850 | +0.00% | 32.8002 | 0.8510 | 1.000 |
+
+### n = 100,000,000, k = 4096 (1 seed)
+
+| method | time (s) | train obj | rel. to NEO-K-Means | test obj | avg F1 | outlier F1 |
+|---|---|---|---|---|---|---|
+| e-means (faiss GPU, Triton) + NEO assign T=3 | 945.92 | 33.0156 | - | 32.9767 | 0.6797 | 1.000 |
+| NEO-e-means (CPU, faiss) T=1 | 1111.83 | 32.5332 | - | 32.4892 | 0.6779 | 1.000 |
+| NEO-e-means (A100, TF32) T=1 | 32.70 | 32.5352 | - | 32.4921 | 0.6781 | 1.000 |
+| NEO-e-means (A100, TF32) T=2 | 35.57 | 32.2134 | - | 32.1719 | 0.8500 | 1.000 |
+| NEO-e-means (A100, TF32) T=3 | 48.54 | 32.1328 | - | 32.0893 | 0.9316 | 1.000 |
+| NEO-e-means (A100, FP32) T=3 | 83.28 | 32.1328 | - | 32.0892 | 0.9333 | 1.000 |
+| NEO-e-means threshold (A100, TF32) T=3 | 47.30 | 32.1409 | - | 32.0969 | 0.9306 | 1.000 |
 
 ## CPU only (A100 server, 32 OpenMP threads on a ~30-core quota, faiss kernels)
 
@@ -113,40 +125,44 @@ alpha=0.1, beta=0.01, n=1e6, one seed. Time is training (+ NEO assignment for e-
 
 | d | k | method | time (s) | train obj | avg F1 |
 |---|---|---|---|---|---|
-| 32 | 256 | e-means (faiss CPU) + NEO assign T=3 | 4.10 | 33.8673 | 0.8113 |
-| 32 | 256 | NEO-e-means (CPU, faiss) T=1 | 1.43 | 33.4679 | 0.8136 |
-| 32 | 256 | NEO-e-means (CPU, faiss) T=3 | 3.06 | 33.2400 | 0.9571 |
-| 32 | 256 | NEO-e-means threshold (CPU) T=3 | 3.32 | 33.2409 | 0.9481 |
-| 32 | 256 | NEO-K-Means (full batch, 10 it, CPU) | 11.19 | 33.6351 | 0.7877 |
-| 32 | 4096 | e-means (faiss CPU) + NEO assign T=3 | 16.77 | 33.0399 | 0.5426 |
-| 32 | 4096 | NEO-e-means (CPU, faiss) T=1 | 9.54 | 34.0024 | 0.2678 |
-| 32 | 4096 | NEO-e-means (CPU, faiss) T=3 | 23.70 | 32.3818 | 0.5724 |
-| 32 | 4096 | NEO-e-means threshold (CPU) T=3 | 23.08 | 32.3806 | 0.5738 |
-| 32 | 4096 | NEO-K-Means (full batch, 10 it, CPU) | 82.90 | 33.1190 | 0.3918 |
-| 128 | 1024 | e-means (faiss CPU) + NEO assign T=3 | 8.45 | 136.2946 | 0.0842 |
-| 128 | 1024 | NEO-e-means (CPU, faiss) T=1 | 5.13 | 138.2885 | 0.0449 |
-| 128 | 1024 | NEO-e-means (CPU, faiss) T=3 | 12.02 | 135.6800 | 0.0917 |
-| 128 | 1024 | NEO-e-means threshold (CPU) T=3 | 11.78 | 135.6618 | 0.0957 |
-| 128 | 1024 | NEO-K-Means (full batch, 10 it, CPU) | 38.70 | 135.9573 | 0.0684 |
-| 128 | 16384 | e-means (faiss CPU) + NEO assign T=3 | 100.12 | 128.4039 | 0.0494 |
-| 128 | 16384 | NEO-e-means (CPU, faiss) T=1 | 44.36 | 134.8173 | 0.0296 |
-| 128 | 16384 | NEO-e-means (CPU, faiss) T=3 | 136.86 | 126.7774 | 0.0536 |
-| 128 | 16384 | NEO-e-means threshold (CPU) T=3 | 137.88 | 127.0990 | 0.0571 |
-| 768 | 1024 | e-means (faiss CPU) + NEO assign T=3 | 20.29 | 828.3759 | 0.0770 |
-| 768 | 1024 | NEO-e-means (CPU, faiss) T=1 | 8.03 | 834.5015 | 0.0201 |
-| 768 | 1024 | NEO-e-means (CPU, faiss) T=3 | 21.50 | 826.5912 | 0.0768 |
-| 768 | 1024 | NEO-e-means threshold (CPU) T=3 | 23.79 | 826.7463 | 0.0766 |
-| 768 | 1024 | NEO-K-Means (full batch, 10 it, CPU) | 71.59 | 827.0816 | 0.0772 |
+| 32 | 256 | e-means (faiss CPU) + NEO assign T=3 | 3.67 | 33.8673 | 0.8113 |
+| 32 | 256 | NEO-e-means (CPU, faiss) T=1 | 1.84 | 33.4679 | 0.8136 |
+| 32 | 256 | NEO-e-means (CPU, faiss) T=3 | 2.95 | 33.2452 | 0.9544 |
+| 32 | 256 | NEO-e-means (CPU, pure NumPy, no faiss) T=1 | 1.77 | 33.4679 | 0.8136 |
+| 32 | 256 | NEO-e-means (CPU, pure NumPy, no faiss) T=3 | 2.79 | 33.2452 | 0.9544 |
+| 32 | 256 | NEO-e-means threshold (CPU) T=3 | 3.25 | 33.2403 | 0.9475 |
+| 32 | 256 | NEO-K-Means (full batch, 10 it, CPU) | 8.66 | 33.6351 | 0.7878 |
+| 32 | 4096 | e-means (faiss CPU) + NEO assign T=3 | 15.11 | 33.0399 | 0.5426 |
+| 32 | 4096 | NEO-e-means (CPU, faiss) T=1 | 4.27 | 34.0024 | 0.2678 |
+| 32 | 4096 | NEO-e-means (CPU, faiss) T=3 | 8.63 | 32.3818 | 0.5724 |
+| 32 | 4096 | NEO-e-means threshold (CPU) T=3 | 9.47 | 32.3764 | 0.5750 |
+| 32 | 4096 | NEO-K-Means (full batch, 10 it, CPU) | 27.63 | 33.1186 | 0.3918 |
+| 128 | 1024 | e-means (faiss CPU) + NEO assign T=3 | 7.69 | 136.2946 | 0.0842 |
+| 128 | 1024 | NEO-e-means (CPU, faiss) T=1 | 3.61 | 138.2909 | 0.0450 |
+| 128 | 1024 | NEO-e-means (CPU, faiss) T=3 | 7.02 | 135.6844 | 0.0902 |
+| 128 | 1024 | NEO-e-means (CPU, pure NumPy, no faiss) T=1 | 3.90 | 138.2909 | 0.0450 |
+| 128 | 1024 | NEO-e-means (CPU, pure NumPy, no faiss) T=3 | 8.45 | 135.6844 | 0.0902 |
+| 128 | 1024 | NEO-e-means threshold (CPU) T=3 | 7.23 | 135.6688 | 0.0942 |
+| 128 | 1024 | NEO-K-Means (full batch, 10 it, CPU) | 19.79 | 135.9576 | 0.0683 |
+| 128 | 16384 | e-means (faiss CPU) + NEO assign T=3 | 101.58 | 128.4039 | 0.0494 |
+| 128 | 16384 | NEO-e-means (CPU, faiss) T=1 | 9.45 | 134.8123 | 0.0302 |
+| 128 | 16384 | NEO-e-means (CPU, faiss) T=3 | 23.72 | 126.7656 | 0.0536 |
+| 128 | 16384 | NEO-e-means threshold (CPU) T=3 | 23.88 | 127.1004 | 0.0573 |
+| 768 | 1024 | e-means (faiss CPU) + NEO assign T=3 | 22.55 | 828.3759 | 0.0770 |
+| 768 | 1024 | NEO-e-means (CPU, faiss) T=1 | 9.23 | 834.5053 | 0.0202 |
+| 768 | 1024 | NEO-e-means (CPU, faiss) T=3 | 18.59 | 826.5861 | 0.0762 |
+| 768 | 1024 | NEO-e-means threshold (CPU) T=3 | 20.81 | 826.7481 | 0.0769 |
+| 768 | 1024 | NEO-K-Means (full batch, 10 it, CPU) | 37.58 | 827.0814 | 0.0765 |
 
 ### Thread scaling (n=1e6, d=64, k=1024, T=3; OpenMP and BLAS threads limited)
 
 | threads | e-means (s) | NEO-e-means (s) | ratio |
 |---|---|---|---|
-| 1 | 13.45 | 12.46 | 0.93 |
-| 4 | 9.62 | 9.74 | 1.01 |
-| 8 | 10.66 | 8.69 | 0.82 |
-| 16 | 9.52 | 8.09 | 0.85 |
-| 32 | 11.79 | 7.94 | 0.67 |
+| 1 | 14.15 | 9.54 | 0.67 |
+| 4 | 12.44 | 5.90 | 0.47 |
+| 8 | 10.53 | 6.01 | 0.57 |
+| 16 | 10.52 | 5.92 | 0.56 |
+| 32 | 12.84 | 5.82 | 0.45 |
 
 ## Real multi-label data (paper Table 2 protocol, min-max scaled features)
 

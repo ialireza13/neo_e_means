@@ -25,7 +25,7 @@
 
 ## Algorithm (one batch)
 
-1. Top-m search: Faiss k-NN on CPU, the fused Triton kernel on CUDA, GEMM + two-stage `topk` on MPS.
+1. Top-m search: threaded blocked GEMM + SIMD argmin on CPU (finding 11), the fused Triton kernel on CUDA, GEMM + two-stage `topk` on MPS.
 2. NEO selection on the batch, in batch mode (rank budgets) or threshold mode (cut-offs).
 3. Accumulate s_j and n_j over all memberships (multi-membership rows count once per cluster).
 4. Update cost-based revival statistics on the primary memberships.
@@ -66,8 +66,9 @@
    paper's F1 values are only reachable after min-max scaling (k-means F1 0.35 → 0.49,
    NEO-K-Means 0.39 → 0.52).
 6. **Speed.**
-   - CPU (faiss): with overlap, the cost is ~1.6–1.9× e-means at the same recipe, from the
-     wider m-NN heap (m≈5 vs 2) plus the selection; at α=β=0 the cost is identical.
+   - CPU: with overlap, NEO-e-means T=3 now runs as fast as or faster than e-means plus its NEO
+     assignment (v0.1.1 kernel, RESULTS.md §3). With v0.1.0's `faiss.knn` search it cost
+     ~1.6–1.9× e-means at the same recipe. At α=β=0 the cost is identical.
    - CUDA: the fused Triton top-m kernel is 4–9× faster than `torch.topk`, and finalization
      runs on the GPU (exact k-th value by bisection on float bit patterns).
 7. **Bugs found by the tests and fuzzing (fixed).**
