@@ -28,8 +28,25 @@ def agg(rows, keyf):
     return g
 
 
-def scale_table(rows):
-    out = ["## Scaling (d=32, alpha=0.1, beta=0.01, nearest-center distance 4 sigma)", "",
+NAMES = {"kmeans": "k-means (Lloyd 25 it, faiss CPU) + NEO assign",
+         "neokm": "NEO-K-Means (full batch, 25 it, CPU)",
+         "emeans": "e-means (faiss CPU) + NEO assign",
+         "emeans-cuda": "e-means (faiss GPU, Triton) + NEO assign",
+         "neoem": "NEO-e-means (CPU, faiss)",
+         "neoem-thr": "NEO-e-means threshold (CPU)",
+         "neoem-cuda": "NEO-e-means (A100, TF32)",
+         "neoem-thr-cuda": "NEO-e-means threshold (A100, TF32)",
+         "neoem-cuda-fp32": "NEO-e-means (A100, FP32)",
+         "neoem-mps": "NEO-e-means (Apple M5, MPS)"}
+
+
+def pretty(lbl):
+    base, _, T = lbl.partition("@")
+    return NAMES.get(base, base) + (" T=%s" % T[1:] if T else "")
+
+
+def scale_table(rows, title):
+    out = ["## %s (d=32, alpha=0.1, beta=0.01, nearest-center distance 4 sigma)" % title, "",
            "Objective = exact NEO objective of the final centroids per point (lower is better); "
            "rel = relative to full-batch NEO-K-Means (25 iterations, same random init). "
            "Times are training only (+ post-hoc NEO assignment for k-means/e-means).", ""]
@@ -49,7 +66,7 @@ def scale_table(rows):
             f1 = np.mean([r["f1"] for r in rs])
             of = np.mean([r["outlier"] for r in rs])
             rel = "%+.2f%%" % (100 * (tr / ref - 1)) if ref else "-"
-            out.append("| %s | %.2f | %.4f | %s | %.4f | %.4f | %.3f |" % (m, t, tr, rel, te, f1, of))
+            out.append("| %s | %.2f | %.4f | %s | %.4f | %.4f | %.3f |" % (pretty(m), t, tr, rel, te, f1, of))
         out.append("")
     return out
 
@@ -91,19 +108,23 @@ def beta_table(rows):
     return out + [""]
 
 
-def plots(rows):
+def plots(rows, fname="scale_time_vs_objective.png"):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     ns = sorted({r["cfg"]["n"] for r in rows})
     fig, axs = plt.subplots(1, len(ns), figsize=(4.2 * len(ns), 3.6))
     axs = np.atleast_1d(axs)
-    style = {"neokm": ("NEO-K-Means (full batch)", "#d62728", "s"),
-             "kmeans": ("k-means + NEO assign", "#7f7f7f", "v"),
-             "emeans": ("e-means + NEO assign", "#9467bd", "^"),
-             "neoem": ("NEO-e-means (CPU, faiss)", "#1f77b4", "o"),
+    style = {"neokm": ("NEO-K-Means (full batch, CPU)", "#d62728", "s"),
+             "kmeans": ("k-means + NEO assign (CPU)", "#7f7f7f", "v"),
+             "emeans": ("e-means + NEO assign (CPU)", "#9467bd", "^"),
+             "emeans-cuda": ("e-means + NEO assign (A100)", "#e377c2", "^"),
+             "neoem": ("NEO-e-means (CPU)", "#1f77b4", "o"),
+             "neoem-cuda": ("NEO-e-means (A100, TF32)", "#2ca02c", "o"),
+             "neoem-cuda-fp32": ("NEO-e-means (A100, FP32)", "#bcbd22", "P"),
              "neoem-mps": ("NEO-e-means (M5 GPU, MPS)", "#2ca02c", "o"),
-             "neoem-thr": ("NEO-e-means threshold (CPU)", "#17becf", "D")}
+             "neoem-thr": ("NEO-e-means threshold (CPU)", "#17becf", "D"),
+             "neoem-thr-cuda": ("NEO-e-means threshold (A100)", "#8c564b", "D")}
     for ax, n in zip(axs, ns):
         sub = [r for r in rows if r["cfg"]["n"] == n]
         ref = np.mean([r["train_obj"] for r in sub if r["cfg"]["method"] == "neokm"])
@@ -115,7 +136,7 @@ def plots(rows):
             if pts:
                 xs, ys, Ts = zip(*pts)
                 ax.plot(xs, ys, marker=mk, color=col, label=lab, lw=1.2, ms=5)
-                if meth in ("neoem", "neoem-mps"):
+                if meth in ("neoem", "neoem-mps", "neoem-cuda"):
                     for x_, y_, T in pts:
                         ax.annotate("%g" % T, (x_, y_), fontsize=7, xytext=(3, 3),
                                     textcoords="offset points", color=col)
@@ -126,7 +147,7 @@ def plots(rows):
     axs[0].set_ylabel("NEO objective vs NEO-K-Means@25 (%)")
     axs[-1].legend(fontsize=7, loc="upper right")
     fig.tight_layout()
-    fig.savefig(os.path.join(R, "scale_time_vs_objective.png"), dpi=130)
+    fig.savefig(os.path.join(R, fname), dpi=130)
 
 
 def main():
@@ -142,10 +163,30 @@ def main():
                 r["dataset"], r["method"], r["f1"], r["n_unassigned"], r["n_outliers"],
                 r["outlier_f1"]))
         lines.append("")
-    sc = load("scale.jsonl")
+    sc = load("scale_a100.jsonl")
     if sc:
-        lines += scale_table(sc)
-        plots(sc)
+        lines += scale_table(sc, "Scaling on an A100 80GB server (30-core CPU quota)")
+        plots(sc, "scale_a100_time_vs_objective.png")
+    real = os.path.join(R, "real.json")
+    if os.path.exists(real):
+        rows = json.load(open(real))
+        lines += ["## Real multi-label data (paper Table 2 protocol, min-max scaled features)", "",
+                  "| dataset | method | F1 best-of-5 | F1 mean +- std (20 seeds) | paper NEO F1 |",
+                  "|---|---|---|---|---|"]
+        for r in rows:
+            lines.append("| %s | %s | %.3f | %.3f +- %.3f | %.3f |" % (
+                r["dataset"], r["method"], r["f1_best_of_5"], r["f1_mean"], r["f1_std"],
+                r["paper_neo"]))
+        lines.append("")
+    rev = os.path.join(R, "revival_ablation.json")
+    if os.path.exists(rev):
+        rows = json.load(open(rev))
+        lines += ["## Revival ablation (5 seeds)", "",
+                  "| dataset | method | F1 | NEO objective / n |", "|---|---|---|---|"]
+        for r in rows:
+            lines.append("| %s | %s | %.3f +- %.3f | %.5f |" % (
+                r["dataset"], r["method"], r["f1"], r["f1_std"], r["obj"]))
+        lines.append("")
     sep = load("separation.jsonl")
     if sep:
         lines += separation_table(sep)

@@ -1,74 +1,122 @@
-# NEO-e-means
+# neo-emeans
 
-Non-exhaustive, overlapping k-means (NEO-K-Means, Whang, Dhillon & Gleich, SDM 2015)
-trained with the mini-batch EMA recipe of e-means (Bessa et al., Meta FAIR, 2026).
-
-- **Assignment side (NEO).** Each mini-batch is assigned with the two-phase NEO rule.
-  Phase 1 sends the closest (1−β) fraction of rows to their nearest centroid. Phase 2
-  adds the (α+β) fraction of smallest remaining (row, centroid) pairs. Rows can
-  therefore join several clusters or none.
-- **Update side (e-means).** Centroids are EMAs `c_j = S_j / N_j` of the batch
-  sums and counts. The batch size and peak step come from the e-means scaling laws;
-  the step follows a cosine schedule; dead clusters are revived based on cost.
-- **Finalization.** The last epoch stores each row's m candidate distances, at no
-  extra distance cost. One *exact global* NEO selection then fixes the memberships,
-  so the α·n / β·n constraints of objective (2.3) hold exactly, and each centroid
-  becomes the mean of its members (the NEO version of e-means' last-epoch mean).
-
-See [NOTES.md](NOTES.md) for the design decisions, findings and open research questions.
-
-## Layout
-
-```
-neo_emeans/
-  _assign.py       top-m search (faiss / NumPy / torch) and the exact vectorized NEO selection
-  _recipe.py       e-means scaling laws + cosine schedule (port of faiss HEAD, MIT)
-  neo_kmeans.py    full-batch NEO-K-Means (vectorized port of the authors' MATLAB), alpha/beta heuristics
-  neo_emeans.py    NeoEmeans (NumPy + faiss kernels, CPU)
-  torch_backend.py NeoEmeansTorch (device-resident: Apple MPS, CUDA, or CPU)
-  data.py          synthetic generator following the paper's Section 5.2.1
-  metrics.py       average F1 (paper's metric), outlier P/R/F1, overlap statistics
-tests/             correctness tests (29)
-bench/             kernel microbenchmarks and profilers
-experiments/       paper protocol, scaling suite, separation sweep, tiny-beta ablation, report
-external/          faiss (sparse clone, contrib/e_means) and the NEO-K-Means code from the authors' lab page
-```
-
-## Usage
+**NEO-e-means**: non-exhaustive, overlapping k-means
+([NEO-K-Means](https://doi.org/10.1137/1.9781611974010.105), Whang, Dhillon & Gleich, SDM 2015)
+trained with the mini-batch EMA recipe of
+[e-means](https://arxiv.org/abs/2611.09501) (Bessa et al., Meta FAIR, 2026).
+It is a drop-in replacement for `faiss.contrib.e_means`: with `alpha=beta=0` it *is* e-means
+(same labels and centroids, same speed). With `alpha > 0` points may join several
+clusters, and with `beta > 0` up to `beta * n` far-away points are left unassigned as
+outliers.
 
 ```python
-from neo_emeans import NeoEmeans, make_neo_blobs, average_f1
+# before
+from faiss.contrib.e_means import NumpyEmeans
+# after
+from neo_emeans import NumpyEmeans
 
-X, U_true, centers, is_outlier = make_neo_blobs(100_000, 32, 64, alpha=0.1, beta=0.01, nn_dist=4)
-model = NeoEmeans(d=32, k=64, alpha=0.1, beta=0.01, nepochs=3)
-centroids, U = model.train(X)          # U: (n, k) boolean CSR memberships
-print(average_f1(U, U_true), model.recipe)
-U_new = model.assign(X_new)            # exact NEO assignment of new data
+em = NumpyEmeans(d, k, nepochs=3, alpha=0.1, beta=0.01)   # 10% extra memberships, <=1% outliers
+centroids, labels = em.train(x)       # labels: nearest assigned centroid, -1 = outlier
+em.memberships                        # (n, k) boolean scipy CSR: all memberships
+em.outliers                           # (n,) bool
+distances, nearest = em.assign(x_new) # e-means semantics (nearest centroid)
+U_new = em.assign_neo(x_new)          # exact NEO memberships of new data
 ```
 
-On a GPU (Apple MPS or CUDA), in a process that does not import faiss:
-
-```python
-import os; os.environ["NEO_EMEANS_NO_FAISS"] = "1"   # faiss and torch both ship libomp on macOS
-from neo_emeans.torch_backend import NeoEmeansTorch
-model = NeoEmeansTorch(32, 64, alpha=0.1, beta=0.01, nepochs=3, device="mps")
-```
-
-Main options: `assign_mode="batch"` (per-batch rank budgets, stochastically rounded) or
-`"threshold"` (Robbins–Monro tracked distance cut-offs, O(1) per candidate);
-`m` (candidates per row; adaptive by default, and finalization widens rows until
-the selection is exact); `revival="cost" | "mass" | None`; `refine_iters` (extra
-exact full-batch NEO-K-Means steps after training).
-
-## Tests and experiments
+## Install
 
 ```bash
-python -m venv .venv && .venv/bin/pip install -e ".[dev]" torch
-.venv/bin/python -m pytest -q                                        # faiss/NumPy tests
-NEO_EMEANS_NO_FAISS=1 .venv/bin/python -m pytest -q tests/test_torch.py   # torch/MPS tests
-.venv/bin/python experiments/paper_synth.py                          # NEO-K-Means paper protocol
-.venv/bin/python experiments/run_suite.py scale                      # n = 1e4 .. 1e7
-.venv/bin/python experiments/run_suite.py separation
-.venv/bin/python experiments/run_suite.py beta
-.venv/bin/python experiments/report.py                               # results/summary.md + plots
+pip install neo-emeans                 # NumPy/SciPy only (pure NumPy kernels)
+pip install "neo-emeans[faiss]"        # + faiss-cpu: multithreaded CPU kernels (recommended)
+pip install "neo-emeans[torch]"        # + torch: CUDA (fused Triton kernel) and Apple MPS
 ```
+
+(Until it is on PyPI: `pip install dist/neo_emeans-0.1.0-py3-none-any.whl`, or `pip install -e .`.)
+
+## GPU
+
+```python
+import torch
+from neo_emeans import Emeans
+xg = torch.from_numpy(x).cuda()                 # or .to("mps") on Apple silicon
+em = Emeans(d, k, nepochs=3, alpha=0.1, beta=0.01, precision="tf32")  # "fp32" for exact distances
+centroids, labels = em.train(xg)                # tensors on the input's device
+```
+
+- **CUDA:** a fused Triton kernel computes distance tiles in registers and keeps only each
+  row's per-tile top-m. The distance matrix never reaches HBM, mirroring e-means' fused
+  argmin kernels. It is 4–6× faster than `torch.topk` at d ≤ 64 in exact FP32, and 4–9×
+  in TF32.
+- **Apple MPS:** chunked GEMM with an exact two-stage top-m.
+- On macOS, faiss and torch each ship their own libomp. In a torch process set
+  `NEO_EMEANS_NO_FAISS=1` before importing `neo_emeans`. On Linux both work together.
+
+## What it does
+
+Per mini-batch (batch size and step from the e-means scaling laws, cosine-annealed step):
+
+1. **Top-m search:** the m nearest centroids per row. m adapts during training.
+2. **NEO assignment** (Algorithm 1 of NEO-K-Means): phase 1 assigns the (1−β)B rows closest
+   to their nearest centroid; phase 2 adds the (α+β)B smallest remaining (row, centroid)
+   pairs. Budgets are stochastically rounded, so they stay unbiased when βB < 1.
+   `assign_mode="threshold"` replaces the per-batch ranks by distance cut-offs tracked with
+   a Robbins–Monro rule (O(1) per candidate).
+3. **EMA update** c_j = S_j / N_j, with multi-membership rows counted in every cluster they
+   join. The e-means step law transfers unchanged: overlap scales every count by about
+   (1+α), and the EMA move only depends on the ratio n_j / N_j.
+4. **Overlap-aware cost-based revival:** a membership (i, j) costs r_i − d_ij to remove,
+   where r_i is the phase-2 cut-off if row i has other memberships, or its next candidate
+   otherwise. This reduces to e-means' d₂ − d₁ when α=β=0. The variant computed on primary
+   memberships only (`removal_cost="primary"`) hurt badly at high overlap, e.g. F1 0.340 vs
+   0.357 on yeast.
+5. **Exact finalization:** the last epoch keeps each row's candidates (no extra distance
+   pass). One global NEO selection, with saturated rows re-searched until provably exact,
+   fixes the memberships, so trace(UᵀU) = (1+α)n and #unassigned ≤ βn hold *exactly*. The
+   centroids are then the means of their members.
+
+Options beyond the e-means arguments: `alpha`, `beta`, `m`, `assign_mode`, `removal_cost`,
+`refine_iters` (extra exact full-batch NEO-K-Means steps), `precision`, `device`. The lower-level
+classes `neo_emeans.NeoEmeans` (NumPy) and `neo_emeans.torch_backend.NeoEmeansTorch` expose
+everything. `neo_emeans.neo_kmeans` is a vectorized full-batch NEO-K-Means.
+
+**Not supported (vs faiss e-means):** the caller-driven `begin/accumulate/update/finalize`
+loop, `spherical=True`, quantizers, and the distributed and sharded classes.
+
+## Correctness
+
+- `alpha=beta=0` reproduces faiss `NumpyEmeans` labels exactly and centroids to 1e-5,
+  including the cost-based revival splits.
+- The vectorized NEO selection equals a literal port of the authors' MATLAB greedy loop.
+  Full-batch NEO-K-Means reproduces the paper's synth2 F1 = 0.996 and finds all outliers.
+- Fuzz tests over random (n, d, k, α, β, mode, m, fractional epochs, ties) check the exact
+  budgets on every backend. The CUDA kernel in FP32 matches float64 nearest-neighbour
+  indices exactly.
+
+```bash
+pip install -e ".[dev]" torch && scripts/fetch_external.sh   # reference code for 2 tests
+pytest -q                                                    # NumPy/faiss tests
+NEO_EMEANS_NO_FAISS=1 pytest -q tests/test_torch.py          # torch CPU/MPS/CUDA tests
+```
+
+## Results
+
+See [RESULTS.md](RESULTS.md) (A100 scaling 10⁴→10⁸, paper datasets, ablations) and
+[NOTES.md](NOTES.md) (design decisions, review of the original idea, open questions).
+
+## Reproduce the experiments
+
+```bash
+python experiments/run_suite.py scale_gpu        # A100: n = 1e4 .. 1e8, CPU and CUDA methods
+python experiments/real_data.py                  # yeast / music / scene (paper Table 2)
+python experiments/paper_synth.py                # synth1-3 (paper Table 2) + Figure 1 style plot
+python experiments/revival_ablation.py
+python experiments/run_suite.py separation
+python experiments/run_suite.py beta
+python experiments/report.py                     # results/summary.md + plots
+```
+
+## License
+
+MIT (see LICENSE and NOTICE: the scaling-law constants and the revival rules are ported from
+faiss, which is MIT-licensed, copyright Meta). If you use this, please cite the NEO-K-Means
+and e-means papers.

@@ -93,6 +93,27 @@ def scale_gpu():
                     run(cfg, out)
 
 
+def cpu():
+    """CPU-only comparison on the server: dimension, k and thread scaling."""
+    out = os.path.join(ROOT, "results", "cpu.jsonl")
+    grid = [(10 ** 6, 32, 256), (10 ** 6, 32, 4096), (10 ** 6, 128, 1024), (10 ** 6, 768, 1024),
+            (10 ** 6, 128, 16384), (10 ** 7, 32, 1024)]
+    for n, d, k in grid:
+        base = ensure_data(n, d, k, 0.1, 0.01)
+        for meth, Ts in [("emeans", [3]), ("neoem", [1, 3]), ("neoem-thr", [3]), ("neokm", [None])]:
+            if meth == "neokm" and k > 4096:
+                continue
+            for T in Ts:
+                cfg = dict(base, method=meth, seed=0, iters=10)
+                if T is not None:
+                    cfg["T"] = T
+                run(cfg, out)
+    base = ensure_data(10 ** 6, 64, 1024, 0.1, 0.01)
+    for th in (1, 4, 8, 16, 32):
+        for meth in ("emeans", "neoem"):
+            run(dict(base, method=meth, seed=0, T=3, threads=th), out)
+
+
 def beta():
     out = os.path.join(ROOT, "results", "beta.jsonl")
     for b in (0.01, 0.001, 0.0002):
@@ -124,4 +145,5 @@ def separation():
 
 if __name__ == "__main__":
     os.makedirs(os.path.join(ROOT, "results"), exist_ok=True)
-    {"scale": scale, "scale_gpu": scale_gpu, "beta": beta, "separation": separation}[sys.argv[1]]()
+    {"scale": scale, "scale_gpu": scale_gpu, "cpu": cpu, "beta": beta,
+     "separation": separation}[sys.argv[1]]()

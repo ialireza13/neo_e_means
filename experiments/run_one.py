@@ -57,6 +57,9 @@ def main():
     ev = dict(backend="faiss") if _faiss is not None else dict(backend="torch", device=DEV)
     own_U = None
     prec = "fp32" if meth_has(c, "-fp32") else None
+    if c.get("threads"):  # CPU thread-scaling runs
+        import faiss as _f
+        _f.omp_set_num_threads(int(c["threads"]))
     if TORCH and c["method"].startswith("neoem"):  # untimed warm-up: kernels compile on first use
         from neo_emeans.torch_backend import NeoEmeansTorch
         NeoEmeansTorch(d, k, a, b, nepochs=1, seed=seed, device=DEV,

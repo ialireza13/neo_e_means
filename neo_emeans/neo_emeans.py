@@ -47,6 +47,10 @@ __all__ = ["NeoEmeans", "default_m", "exact_global_select", "choose_cost_splits"
            "choose_mass_splits", "split_offsets"]
 
 
+# removal_cost="auto": overlap-aware removal cost from this alpha on (see NeoEmeans)
+AUTO_NEO_COST_MIN_ALPHA = 0.5
+
+
 def default_m(k, alpha, beta):
     """Candidates per row: enough for the expected overlap, at least 2
     (the second nearest distance feeds cost-based revival)."""
@@ -302,9 +306,14 @@ class NeoEmeans:
         ``saturation_tol`` of their rows (all m candidates selected).
     assign_mode : "batch" or "threshold" (see module docstring).
     revival : "cost" (e-means default), "mass", or None.
-    removal_cost : "neo" (overlap-aware, see ``neo_removal_gain``) or
-        "primary" (d2 - d1 on primary memberships only). Identical when
-        alpha = beta = 0.
+    removal_cost : "auto" (default), "neo" (overlap-aware, see
+        ``neo_removal_gain``) or "primary" (e-means' d2 - d1 on primary
+        memberships only). Identical when alpha = beta = 0. "auto" uses
+        "primary" below alpha = 0.5 and "neo" above: at low overlap the NEO
+        accounting makes duplicate centroids look expensive to remove (their
+        shared memberships are cheap) and revival stalls (F1 0.91 vs 0.96 at
+        n=1e6, k=256, alpha=0.1); at high overlap the primary-only cost churns
+        clusters (F1 0.340 vs 0.357 on yeast, alpha=3.2).
     finalize : exact global NEO assignment on last-epoch candidates + means.
     refine_iters : extra full-batch NEO-K-Means iterations after training.
     backend : "auto", "faiss" or "numpy" for the top-m search.
@@ -314,8 +323,8 @@ class NeoEmeans:
                  alpha0=None, batch_law="auto", m=None, assign_mode="batch",
                  revival="cost", unused_threshold=R.UNUSED_THRESHOLD,
                  revive_last_epoch=False, finalize=True, refine_iters=0,
-                 threshold_lr=0.05, adaptive_m=True, saturation_tol=0.01,
-                 removal_cost="neo",
+                 threshold_lr=0.05, adaptive_m=False, saturation_tol=0.01,
+                 removal_cost="auto",
                  backend="auto", seed=1234, verbose=False):
         if assign_mode not in ("batch", "threshold"):
             raise ValueError("assign_mode must be 'batch' or 'threshold'")
@@ -334,8 +343,10 @@ class NeoEmeans:
             raise ValueError("cost-based revival needs m >= 2")
         self.unused_threshold = unused_threshold
         self.revive_last_epoch = revive_last_epoch
-        if removal_cost not in ("neo", "primary"):
-            raise ValueError("removal_cost must be 'neo' or 'primary'")
+        if removal_cost not in ("auto", "neo", "primary"):
+            raise ValueError("removal_cost must be 'auto', 'neo' or 'primary'")
+        if removal_cost == "auto":
+            removal_cost = "neo" if self.alpha >= AUTO_NEO_COST_MIN_ALPHA else "primary"
         self.removal_cost = removal_cost
         self.finalize = finalize
         self.refine_iters = int(refine_iters)
