@@ -234,3 +234,18 @@ def test_neo_kmeans_small_m_is_exact():
         assert (U1 != U2).nnz == 0
         np.testing.assert_allclose(h1, h2, rtol=1e-6)
         np.testing.assert_allclose(C1, C2, rtol=1e-5, atol=1e-5)
+
+
+@pytest.mark.parametrize("n,k,m", [(5000, 64, 5), (3000, 40, 40), (2500, 300, 30), (7, 3, 2)])
+def test_threaded_topm_matches_float64(n, k, m):
+    """Threaded blocked top-m (both selection paths) vs a float64 brute force."""
+    rng = np.random.default_rng(n + k)
+    x = rng.standard_normal((n, 12)).astype(np.float32)
+    c = rng.standard_normal((k, 12)).astype(np.float32)
+    D = ((x[:, None, :].astype(np.float64) - c[None].astype(np.float64)) ** 2).sum(-1)
+    ref = np.argsort(D, axis=1, kind="stable")[:, :m]
+    for threads in (1, 4):
+        d, i = _assign._topm_numpy(x, c, m, threads=threads)
+        assert (i == ref).mean() > 0.9995
+        np.testing.assert_allclose(d, np.take_along_axis(D, i, 1), rtol=1e-4, atol=1e-4)
+        assert np.all(np.diff(d, axis=1) >= 0)

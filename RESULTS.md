@@ -62,9 +62,31 @@ What the table shows:
 
 The 10⁸ results are in section 2.
 
-## 2. n = 10⁸ (A100)
+## 2. n = 10⁸ (A100), k = 4096
 
-_The 10⁸ runs are in progress; this section will be updated when they finish._
+One seed, same data generator (100M training points, 12.8 GB in float32). Full-batch
+NEO-K-Means and CPU k-means are not run at this size (hours per run).
+
+| method | time (s) | objective | avg F1 |
+|---|---|---|---|
+| e-means (A100) T=3 + exact NEO assign (CPU) | 946 | 33.016 | 0.680 |
+| NEO-e-means T=1 (CPU, faiss) | 1112 | 32.533 | 0.678 |
+| NEO-e-means T=1 (A100, TF32) | 32.7 | 32.535 | 0.678 |
+| NEO-e-means T=2 (A100, TF32) | 35.6 | 32.213 | 0.850 |
+| **NEO-e-means T=3 (A100, TF32)** | **48.5** | **32.133** | **0.932** |
+| NEO-e-means threshold T=3 (A100, TF32) | 47.3 | 32.141 | 0.931 |
+| NEO-e-means T=3 (A100, FP32) | 83.3 | 32.133 | 0.933 |
+
+- **Training time.** 100M points into 4096 overlapping clusters with exact outlier
+  budgets takes under a minute on one A100, finalization included. This is the regime where
+  e-means' mini-batch recipe pays off.
+- **The e-means baseline.** e-means centroids are 2.7% worse in objective, with F1 0.68 vs 0.93.
+  Most of its 946 s is the exact NEO assignment of 100M rows on the CPU, which NEO-e-means does
+  not need: its finalization reuses the last epoch's candidates on the GPU.
+- **One CPU epoch at this size** takes ~18 min on the 30-core quota, with the same result as
+  the GPU. That is 32× the 10⁷, k = 1024 run for 40× the n·k, so CPU time scales about
+  linearly in n·k.
+- **FP32** costs 1.7× the TF32 time at k = 4096, with the same objective.
 
 ## 3. CPU only
 

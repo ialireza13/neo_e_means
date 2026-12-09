@@ -316,7 +316,7 @@ class NeoEmeans:
         clusters (F1 0.340 vs 0.357 on yeast, alpha=3.2).
     finalize : exact global NEO assignment on last-epoch candidates + means.
     refine_iters : extra full-batch NEO-K-Means iterations after training.
-    backend : "auto", "faiss" or "numpy" for the top-m search.
+    backend : "auto" (= "numpy"), "numpy" or "faiss" for the CPU top-m search.
     """
 
     def __init__(self, d, k, alpha=0.0, beta=0.0, nepochs=5, *, batch_size=None,

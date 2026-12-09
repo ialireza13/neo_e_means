@@ -88,3 +88,11 @@
 10. **Generated data at high d.** With 4σ center spacing, the clusters at d ≥ 128 overlap almost
     completely (noise norm √d·σ). F1 is near zero for every method, so the CPU suite uses those
     shapes only for time and objective.
+11. **faiss' k-selection barely scales with threads.** On the 30-core server, `faiss.knn` with
+    m=5 took 184 ms per 65k×1024 block at 32 threads vs 237 ms on one thread, although the GEMM
+    inside it takes only 9.7 ms. At 32 threads a whole training run burned 266 CPU-seconds for a
+    9.9 s run, vs 12.6 s on one core. The CPU top-m now runs as blocked NumPy work items on a
+    thread pool: a 1024-row GEMM, then m passes of SIMD argmin (7× faster than argpartition
+    for m ≤ 16), with BLAS limited to one thread via threadpoolctl. That makes the top-m 3–5×
+    faster and training 1.6× faster on the server, and it is on par with faiss on an M-series
+    laptop. It is now the default (`backend="auto"`) and does not need faiss.

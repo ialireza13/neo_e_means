@@ -17,7 +17,8 @@ import numpy as np
 
 import os
 
-# faiss is optional (multithreaded BLAS + heap k-NN and statistics kernels).
+# faiss is optional: its C++ kernels speed up the per-batch statistics
+# (cluster sums, revival statistics); faiss.knn is available as a backend.
 # NEO_EMEANS_NO_FAISS=1 skips it, e.g. in a process that uses torch: on macOS
 # both wheels ship their own libomp and cannot be loaded together.
 faiss = None
@@ -35,25 +36,102 @@ def squared_norms(x):
     return np.einsum("ij,ij->i", x, x)
 
 
-def _topm_numpy(x, centroids, m, c_norms=None):
-    """BLAS distance matrix then argpartition: O(n k d) + O(n k)."""
-    if c_norms is None:
-        c_norms = squared_norms(centroids)
+SMALL_M = 16      # up to this width, repeated SIMD argmin beats argpartition
+BLOCK_ROWS = 1024  # rows per CPU work item (distance block ~4 MB at k=1024)
+_POOL = None
+
+
+def cpu_threads():
+    """Worker threads for the NumPy kernels.
+
+    NEO_E_MEANS_THREADS, else OMP_NUM_THREADS, else the CPU quota of this
+    process (cgroup limit and affinity), so containers that report many more
+    cores than they may use do not oversubscribe.
+    """
+    for var in ("NEO_E_MEANS_THREADS", "OMP_NUM_THREADS"):
+        v = os.environ.get(var, "")
+        if v.strip().isdigit() and int(v) > 0:
+            return int(v)
+    try:
+        n = len(os.sched_getaffinity(0))
+    except AttributeError:  # macOS, Windows
+        n = os.cpu_count() or 1
+    try:  # cgroup v2 CPU quota ("max 100000" when unlimited)
+        quota, period = open("/sys/fs/cgroup/cpu.max").read().split()[:2]
+        if quota != "max":
+            n = min(n, max(1, int(int(quota) // int(period))))
+    except (OSError, ValueError):
+        pass
+    return max(1, n)
+
+
+def _pool(threads):
+    global _POOL
+    if _POOL is None or _POOL._max_workers != threads:
+        from concurrent.futures import ThreadPoolExecutor
+        _POOL = ThreadPoolExecutor(threads, thread_name_prefix="neo_e_means")
+    return _POOL
+
+
+def _blas_single_thread():
+    """Limit BLAS to one thread while the row blocks run in parallel."""
+    try:
+        from threadpoolctl import threadpool_limits
+        return threadpool_limits(1, user_api="blas")
+    except ImportError:  # pragma: no cover - threadpoolctl is a dependency
+        import contextlib
+        return contextlib.nullcontext()
+
+
+def _topm_block(x, centroids, c_norms, m, out_d, out_i):
+    """Top-m of one row block, written into out_d / out_i (views of the outputs)."""
     dist = x @ centroids.T
     dist *= -2.0
-    dist += squared_norms(x)[:, None]
     dist += c_norms[None, :]
-    np.maximum(dist, 0, out=dist)
     k = centroids.shape[0]
-    if m < k:
-        part = np.argpartition(dist, m - 1, axis=1)[:, :m]
-        dpart = np.take_along_axis(dist, part, axis=1)
+    if m <= SMALL_M and m < k:
+        rows = np.arange(len(x))
+        for j in range(m):  # argmin is SIMD-vectorized; m passes over the block
+            a = dist.argmin(axis=1)
+            out_i[:, j] = a
+            out_d[:, j] = dist[rows, a]
+            dist[rows, a] = np.inf
     else:
-        part = np.broadcast_to(np.arange(k), dist.shape)
-        dpart = dist
-    order = np.argsort(dpart, axis=1, kind="stable")
-    return (np.take_along_axis(dpart, order, axis=1).astype(np.float32, copy=False),
-            np.take_along_axis(part, order, axis=1).astype(np.int64, copy=False))
+        part = (np.argpartition(dist, m - 1, axis=1)[:, :m] if m < k
+                else np.broadcast_to(np.arange(k), dist.shape))
+        dpart = np.take_along_axis(dist, part, axis=1)
+        order = np.argsort(dpart, axis=1, kind="stable")
+        out_d[:] = np.take_along_axis(dpart, order, axis=1)
+        out_i[:] = np.take_along_axis(part, order, axis=1)
+    out_d += squared_norms(x)[:, None]
+    np.maximum(out_d, 0, out=out_d)
+
+
+def _topm_numpy(x, centroids, m, c_norms=None, threads=None):
+    """Blocked BLAS distances + top-m selection, row blocks run in parallel threads.
+
+    NumPy releases the GIL in matmul, argmin and the fancy-indexing kernels, so
+    the blocks scale across cores; BLAS itself is limited to one thread meanwhile.
+    """
+    if c_norms is None:
+        c_norms = squared_norms(centroids)
+    n = x.shape[0]
+    out_d = np.empty((n, m), np.float32)
+    out_i = np.empty((n, m), np.int64)
+    threads = cpu_threads() if threads is None else threads
+    starts = range(0, n, BLOCK_ROWS)
+    if threads <= 1 or n <= BLOCK_ROWS:
+        for b in starts:
+            e = b + BLOCK_ROWS
+            _topm_block(x[b:e], centroids, c_norms, m, out_d[b:e], out_i[b:e])
+        return out_d, out_i
+    with _blas_single_thread():
+        jobs = [_pool(threads).submit(_topm_block, x[b:b + BLOCK_ROWS], centroids, c_norms, m,
+                                      out_d[b:b + BLOCK_ROWS], out_i[b:b + BLOCK_ROWS])
+                for b in starts]
+        for j in jobs:
+            j.result()
+    return out_d, out_i
 
 
 def _topm_torch(x, centroids, m, device, chunk):
@@ -75,15 +153,18 @@ def topm_search(x, centroids, m, backend="auto", chunk=65536, device="cpu"):
     """Return (dist, idx), both (n, m): the m nearest centroids of each row.
 
     Squared Euclidean distances, ascending along each row. ``backend`` is
-    "faiss", "numpy", "torch" (CPU/MPS/CUDA via ``device``) or "auto"
-    (faiss when importable, else numpy).
+    "numpy" (threaded blocked BLAS + SIMD selection, the CPU default), "faiss"
+    (faiss.knn), "torch" (CPU/MPS/CUDA via ``device``) or "auto" (= "numpy").
+    The NumPy kernel was 3-5x faster than faiss.knn for small m on a 30-core
+    server (faiss' k-selection barely scales with threads) and on par on a
+    laptop.
     """
     x = np.ascontiguousarray(x, dtype=np.float32)
     centroids = np.ascontiguousarray(centroids, dtype=np.float32)
     k = centroids.shape[0]
     m = int(min(m, k))
     if backend == "auto":
-        backend = "faiss" if faiss is not None else "numpy"
+        backend = "numpy"
     n = x.shape[0]
     if backend == "torch":
         return _topm_torch(x, centroids, m, device, chunk)
@@ -98,14 +179,7 @@ def topm_search(x, centroids, m, backend="auto", chunk=65536, device="cpu"):
         return dist, idx
     if backend != "numpy":
         raise ValueError("unknown backend %r" % backend)
-    c_norms = squared_norms(centroids)
-    if n <= chunk:
-        return _topm_numpy(x, centroids, m, c_norms)
-    dist = np.empty((n, m), np.float32)
-    idx = np.empty((n, m), np.int64)
-    for b in range(0, n, chunk):
-        dist[b:b + chunk], idx[b:b + chunk] = _topm_numpy(x[b:b + chunk], centroids, m, c_norms)
-    return dist, idx
+    return _topm_numpy(x, centroids, m)
 
 
 def stochastic_round(value, rng):
