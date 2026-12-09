@@ -33,24 +33,51 @@
 6. Every 5 updates, revive dead clusters (not in the last epoch, where the finalization labels are being recorded).
 7. Last epoch: store the candidates. At the end, run the exact global NEO selection and set each centroid to the mean of its members.
 
-## Findings so far
+## Findings
 
-1. **Correctness.** The vectorized selection equals a literal port of the authors' MATLAB greedy
-   loop. On the authors' synth2, full-batch NEO-K-Means reproduces F1 = 0.996
-   (Table 2) and recovers all 5 outliers.
+1. **Correctness.** The vectorized selection equals a literal port of the authors' MATLAB
+   greedy loop. On the authors' synth2, full-batch NEO-K-Means reproduces F1 = 0.996
+   (Table 2) and recovers all 5 outliers. With α=β=0, NEO-e-means reproduces faiss e-means
+   (labels, centroids, revival splits) and runs at the same speed.
 2. **The NEO objective has a degenerate optimum when clusters are well separated.**
    At large separation (nearest centers ≥ ~6σ in 32-D), the objective prefers placing *two
    centroids inside one true cluster*. Overlapping members are then almost free (d₂ ≈ d₁) instead
-   of costing real boundary distances; another true cluster is merged in exchange. NEO-e-means
-   finds these lower-objective solutions (e.g. 48.3 vs 57.8 for the true centers at 17σ), so its
-   F1 falls below e-means + post-hoc NEO assignment there. When clusters really overlap (≤ 4σ),
-   the true centers are near the optimum and NEO training gives the best F1. Full-batch
-   NEO-K-Means (Lloyd-style) usually gets stuck before reaching either. This is an
-   objective-design issue, and a possible research contribution: e.g. a margin on secondary
+   of costing real boundary distances, and another true cluster is merged in exchange.
+   NEO-e-means finds these lower-objective solutions (48.3 vs 57.8 for the true centers at 17σ).
+   When clusters really overlap (≤ 4σ), the true centers are near the optimum. This is an
+   objective-design issue and a possible research contribution: e.g. a margin on secondary
    memberships, or forbidding overlap between near-duplicate centroids.
-3. **Speed.** On CPU, NEO-e-means costs ~1.6× e-means at the same recipe. The overhead is the
-   m=5 vs m=2 k-NN heap plus the selection. On GPU, the Triton kernel removes most of the
-   top-m cost.
-4. **Server note.** The vast.ai container reports 256 cores but has a ~30-core CPU quota.
-   With 256 OpenMP threads Faiss slows down ~4.5×, so all server CPU runs use
-   `OMP_NUM_THREADS=32`.
+3. **Dead-cluster revival must know about overlap, in two opposite ways.**
+   - Primary-only removal cost (e-means' d₂ − d₁ on primary memberships, as Gemini
+     suggested) churns clusters at high overlap: on yeast (α=3.2) F1 drops to 0.340 vs 0.357
+     and the objective is worse.
+   - The exact NEO accounting ("removing membership (i, j) costs τ − d_ij if i keeps another
+     membership, else d_next − d_ij") fixes that. At low overlap, though, it makes duplicate
+     centroids look *expensive* to remove: their shared memberships are cheap, which is the
+     degeneracy of finding 2. Revival then stalls, with F1 0.91 vs 0.96 at n=10⁶, k=256, α=0.1.
+   - Default `removal_cost="auto"`: primary below α=0.5, NEO-aware above, from these
+     measurements. A principled single rule is open; it is tied to finding 2.
+4. **Exactness where it matters.** Making every batch's NEO selection exact (widening
+   saturated rows) gave no measurable quality gain and cost ~30% CPU time, so batches use
+   the top-m truncated selection. Finalization is exact (ragged widening), so the returned
+   memberships always satisfy the global constraints exactly. Adaptive m likewise gave no
+   quality gain and is off by default.
+5. **Real data needs feature scaling.** The music (emotions) features span −99..237. The
+   paper's F1 values are only reachable after min-max scaling (k-means F1 0.35 → 0.49,
+   NEO-K-Means 0.39 → 0.52).
+6. **Speed.**
+   - CPU (faiss): with overlap, the cost is ~1.6–1.9× e-means at the same recipe, from the
+     wider m-NN heap (m≈5 vs 2) plus the selection; at α=β=0 the cost is identical.
+   - CUDA: the fused Triton top-m kernel is 4–9× faster than `torch.topk`, and finalization
+     runs on the GPU (exact k-th value by bisection on float bit patterns).
+7. **Bugs found by the tests and fuzzing (fixed).**
+   - With `nepochs < 1` the last epoch skips rows, and their memberships were garbage.
+   - Phase 1 could select non-finite pairs.
+   - Widening padded *every* row to the new width, an OOM risk (~n×k).
+   - The installed faiss 1.16.1 ships older scaling-law constants than faiss HEAD; the port
+     follows HEAD, and the tests check it against the cloned HEAD.
+8. **Server notes.**
+   - The vast.ai container reports 256 cores but has a ~30-core CPU quota. With 256 OpenMP
+     threads faiss slowed down ~4.5×, so all server CPU runs use `OMP_NUM_THREADS=32`.
+   - Concurrent jobs on the box corrupt timings; the final pipeline runs everything
+     sequentially.
