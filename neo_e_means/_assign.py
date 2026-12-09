@@ -37,7 +37,8 @@ def squared_norms(x):
 
 
 SMALL_M = 16      # up to this width, repeated SIMD argmin beats argpartition
-BLOCK_ROWS = 1024  # rows per CPU work item (distance block ~4 MB at k=1024)
+BLOCK_ELEMS = 1 << 20  # distances per CPU work item (~4 MB); rows = BLOCK_ELEMS / k
+BLOCK_ROWS = None      # fixed rows per work item (overrides BLOCK_ELEMS; for benchmarks)
 _POOL = None
 
 
@@ -119,15 +120,17 @@ def _topm_numpy(x, centroids, m, c_norms=None, threads=None):
     out_d = np.empty((n, m), np.float32)
     out_i = np.empty((n, m), np.int64)
     threads = cpu_threads() if threads is None else threads
-    starts = range(0, n, BLOCK_ROWS)
-    if threads <= 1 or n <= BLOCK_ROWS:
+    # Measured on a 30-core server: ~1M distances per block is best from k=64 to k=4096
+    # (smaller blocks pay per-call overhead, larger ones fall out of cache).
+    rows = BLOCK_ROWS or int(np.clip(BLOCK_ELEMS // centroids.shape[0], 512, 8192))
+    starts = range(0, n, rows)
+    if threads <= 1 or n <= rows:
         for b in starts:
-            e = b + BLOCK_ROWS
-            _topm_block(x[b:e], centroids, c_norms, m, out_d[b:e], out_i[b:e])
+            _topm_block(x[b:b + rows], centroids, c_norms, m, out_d[b:b + rows], out_i[b:b + rows])
         return out_d, out_i
     with _blas_single_thread():
-        jobs = [_pool(threads).submit(_topm_block, x[b:b + BLOCK_ROWS], centroids, c_norms, m,
-                                      out_d[b:b + BLOCK_ROWS], out_i[b:b + BLOCK_ROWS])
+        jobs = [_pool(threads).submit(_topm_block, x[b:b + rows], centroids, c_norms, m,
+                                      out_d[b:b + rows], out_i[b:b + rows])
                 for b in starts]
         for j in jobs:
             j.result()
