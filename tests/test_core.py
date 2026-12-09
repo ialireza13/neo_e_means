@@ -3,7 +3,6 @@ import pytest
 import scipy.io as sio
 import scipy.sparse as sp
 
-import neo_emeans
 from neo_emeans import _assign, _recipe
 from neo_emeans import neo_emeans as ne_mod
 from neo_emeans import (NeoEmeans, average_f1, estimate_alpha_beta, make_neo_blobs,

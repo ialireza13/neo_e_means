@@ -26,7 +26,6 @@ from . import _recipe as R
 from ._assign import stochastic_round
 from .neo_emeans import (NeoEmeans, _epoch_seed, choose_cost_splits, choose_mass_splits,
                          exact_global_select, split_offsets)
-from .neo_kmeans import memberships_to_csr
 
 __all__ = ["NeoEmeansTorch", "default_device"]
 

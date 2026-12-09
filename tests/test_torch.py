@@ -78,7 +78,7 @@ def test_device_global_select_matches_numpy(device):
     df, idf = topm_search(x, c, 50, backend="numpy")
     ref = memberships_to_csr(neo_select(df, idf, 1200, 40), idf, 50)
     d2, i2 = topm_search(x, c, 2, backend="numpy")
-    xt, ct = torch.as_tensor(x, device=device), torch.as_tensor(c, device=device)
+    xt = torch.as_tensor(x, device=device)
 
     def search(rows, w):
         d_, i_ = topm_search(xt[rows].cpu().numpy(), c, w, backend="numpy")

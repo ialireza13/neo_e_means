@@ -41,7 +41,7 @@ import scipy.sparse as sp
 
 from . import _recipe as R
 from ._assign import faiss, neo_select, stochastic_round, threshold_select, topm_search
-from .neo_kmeans import cluster_means, memberships_to_csr
+from .neo_kmeans import cluster_means
 
 __all__ = ["NeoEmeans", "default_m", "exact_global_select", "choose_cost_splits",
            "choose_mass_splits", "split_offsets"]

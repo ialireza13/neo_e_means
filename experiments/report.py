@@ -97,8 +97,6 @@ def beta_table(rows):
     for key in sorted(g, key=lambda t: (-t[0], t[1], t[2], not t[3])):
         rs = g[key]
         b, B, m, fin = key
-        n = rs[0]["cfg"]["n"]
-        mov = np.mean([r["moving"][-1]["assign"] for r in rs])  # assignments, not outliers
         out.append("| %g | %s | %s | %s | %.4f | %.4f | %.3f | %s |" % (
             b, B, "threshold" if "thr" in m else "batch", fin,
             np.mean([r["train_obj"] for r in rs]), np.mean([r["f1"] for r in rs]),
