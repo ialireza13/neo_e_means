@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "NEO-e-means: non-exhaustive, overlapping k-means (NEO-K-Means) trained with e-means mini-batch EMA updates; drop-in replacement for faiss e-means"
 readme = "README.md"
 license = "MIT"
+authors = [{name = "Alireza Hashemi"}]
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.10"
 keywords = ["clustering", "k-means", "e-means", "overlapping clustering", "outlier detection",
@@ -19,6 +20,11 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = ["numpy>=1.23", "scipy>=1.9"]
+
+[project.urls]
+Homepage = "https://github.com/ialireza13/neo_e_means"
+Repository = "https://github.com/ialireza13/neo_e_means"
+Issues = "https://github.com/ialireza13/neo_e_means/issues"
 
 [project.optional-dependencies]
 faiss = ["faiss-cpu>=1.16"]

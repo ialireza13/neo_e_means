@@ -9,3 +9,5 @@ data_cache/
 external/
 results/old*/
 *.pdf
+results/**/old*/
+results/**/pipeline*.sh

@@ -136,7 +136,7 @@ def plots(rows, fname="scale_time_vs_objective.png"):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    ns = sorted({r["cfg"]["n"] for r in rows})
+    ns = sorted({r["cfg"]["n"] for r in rows if r["cfg"]["method"] == "neokm"})  # needs the reference
     fig, axs = plt.subplots(1, len(ns), figsize=(4.2 * len(ns), 3.6))
     axs = np.atleast_1d(axs)
     style = {"neokm": ("NEO-K-Means (full batch, CPU)", "#d62728", "s"),

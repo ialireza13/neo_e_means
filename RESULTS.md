@@ -59,7 +59,9 @@ What the table shows:
 
 The 10⁸ results are in section 2.
 
-PLACEHOLDER_1E8
+## 2. n = 10⁸ (A100)
+
+_The 10⁸ runs are in progress; this section will be updated when they finish._
 
 ## 3. CPU only
 
@@ -84,7 +86,7 @@ Those rows compare objective and time only.
 - The extra cost comes from the m-NN search (m = 5 candidates instead of e-means' 2) and the
   selection. At k = 16384 the wider search dominates.
 
-PLACEHOLDER_THREADS
+_A thread-scaling rerun (OpenMP and BLAS threads both limited) and a pure-NumPy (no faiss) benchmark are in progress._
 
 ## 4. The NEO-K-Means paper's datasets (Table 2 protocol)
 
@@ -137,7 +139,31 @@ overlap on real data. The NEO-aware cost is safe at high overlap. The default
 
 ## 6. Small β: per-batch ranks vs thresholds
 
-PLACEHOLDER_BETA
+n = 200k, d = 16, k = 64, α = 0.1, T = 3, 3 seeds. "Training outliers / βn" is the fraction of
+the outlier budget left unassigned during the last training epoch (ideal 1.00).
+
+| β | batch B | batch mode: objective / training outliers | threshold mode: objective / training outliers |
+|---|---|---|---|
+| 0.01 | 256 | 16.947 / 1.00 | **16.890** / 1.00 |
+| 0.01 | 1024 (recipe) | 16.904 / 1.00 | **16.890** / 1.00 |
+| 0.01 | 2048 | 16.928 / 1.00 | **16.890** / 1.00 |
+| 0.001 | 256 | 16.919 / 1.00 | **16.893** / 1.00 |
+| 0.001 | 1024 | 16.893 / 1.00 | 16.893 / 1.00 |
+| 0.0002 | 256 | 16.893 / 0.88 | 16.892 / 1.03 |
+| 0.0002 | 1024 | 16.892 / 0.86 | 16.893 / 1.00 |
+| 0.0002 | 2048 | 16.892 / 0.92 | 16.893 / 0.99 |
+
+(All objectives include the exact finalization. Without it, objectives are ~0.015 higher in
+both modes, and the outlier F1 is 1.000 everywhere.)
+
+- **Threshold mode does not depend on the batch size.** Ranking inside each batch is noisy
+  for small batches: at B = 256 the objective is 0.3% worse in batch mode. The Robbins–Monro
+  cut-offs average over all batches.
+- **Tiny β (βB ≪ 1).** Stochastic rounding keeps the batch-mode budget unbiased, but the
+  per-batch ranking still leaves only 86–92% of the budget out during training. Threshold mode
+  stays at ~100%. The exact finalization corrects both, so the returned clustering is the
+  same. If you train without finalization (`finalize=False`, e.g. streaming), use
+  `assign_mode="threshold"`.
 
 ## 7. When the NEO objective and the ground truth disagree
 

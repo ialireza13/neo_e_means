@@ -26,12 +26,15 @@ U_new = em.assign_neo(x_new)          # exact NEO memberships of new data
 ## Install
 
 ```bash
-pip install neo-emeans                 # NumPy/SciPy only (pure NumPy kernels)
-pip install "neo-emeans[faiss]"        # + faiss-cpu: multithreaded CPU kernels (recommended)
-pip install "neo-emeans[torch]"        # + torch: CUDA (fused Triton kernel) and Apple MPS
+# from GitHub (pick the extras you need)
+pip install "neo-emeans @ git+https://github.com/ialireza13/neo_e_means"            # NumPy/SciPy only
+pip install "neo-emeans[faiss] @ git+https://github.com/ialireza13/neo_e_means"     # + faiss-cpu: fast multithreaded CPU (recommended)
+pip install "neo-emeans[torch] @ git+https://github.com/ialireza13/neo_e_means"     # + torch: CUDA (fused Triton kernel) and Apple MPS
 ```
 
-(Until it is on PyPI: `pip install dist/neo_emeans-0.1.0-py3-none-any.whl`, or `pip install -e .`.)
+Or download the wheel from the [Releases](https://github.com/ialireza13/neo_e_means/releases)
+page and `pip install neo_emeans-0.1.0-py3-none-any.whl` (add `faiss-cpu` and/or `torch`
+yourself). Requires Python ≥ 3.10.
 
 ## GPU
 
