@@ -48,6 +48,8 @@ def test_recipe_matches_faiss(n, k, d, T):
 # --- top-m search and NEO selection --------------------------------------------
 
 def test_topm_backends_agree():
+    if _assign.faiss is None:
+        pytest.skip("faiss not installed")
     rng = np.random.default_rng(0)
     x = rng.standard_normal((3000, 16)).astype("f4")
     c = rng.standard_normal((40, 16)).astype("f4")

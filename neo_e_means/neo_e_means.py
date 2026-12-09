@@ -193,12 +193,16 @@ def _removal_stats(x, labels, d1, d2, centroids, axes, out):
         faiss.accumulate_removal_stats(d, len(labels), k, *map(faiss.swig_ptr, (
             *args, centroids, axes, out)))
         return
+    labels = np.asarray(labels, dtype=np.int64)
     y = x - centroids[labels]
     p = np.einsum("ij,ij->i", y, axes[labels])
-    np.add.at(out[:, :d], labels, p[:, None] * y)
-    diff = (d2 - d1).astype(np.float32)
+    # Scatter-add as a sparse product (np.add.at is ~10x slower).
+    M = sp.csr_matrix((p.astype(np.float32), (labels, np.arange(len(labels)))),
+                      shape=(k, len(labels)))
+    out[:, :d] += M @ y
+    diff = (d2 - d1).astype(np.float64)
     diff[~np.isfinite(diff)] = 0
-    np.add.at(out[:, d], labels, diff)
+    out[:, d] += np.bincount(labels, weights=diff, minlength=k).astype(np.float32)
 
 
 def neo_removal_gain(dist, mask):

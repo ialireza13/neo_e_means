@@ -51,7 +51,9 @@ centroids, labels = em.train(xg)                # tensors on the input's device
   in TF32.
 - **Apple MPS:** chunked GEMM with an exact two-stage top-m.
 - On macOS, faiss and torch each ship their own libomp. In a torch process set
-  `NEO_EMEANS_NO_FAISS=1` before importing `neo_e_means`. On Linux both work together.
+  `NEO_EMEANS_NO_FAISS=1` before importing `neo_e_means`. Other wheels that bundle libomp
+  (e.g. scikit-learn) can also deadlock torch's CPU kernels when loaded in the same process.
+  This is a known macOS wheel issue, not specific to this package. On Linux they all work together.
 
 ## What it does
 
