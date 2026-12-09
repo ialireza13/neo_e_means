@@ -6,7 +6,7 @@ Each run is its own process so torch (MPS) and faiss never share a process
 Usage: run_one.py '<json config>'
 config keys: method, n, d, k, alpha, beta, seed, T (epochs), data_seed, iters
 methods: kmeans | emeans (+ post-hoc NEO assignment), neokm, neoem, neoem-thr,
-         neoem-mps, neoem-thr-mps
+         neoem-numpy (no faiss), neoem-{cuda,mps}, neoem-thr-{cuda,mps}, neoem-cuda-fp32
 """
 import json
 import os
@@ -18,6 +18,8 @@ _m = cfg["method"]
 DEV = "mps" if _m.endswith("-mps") else "cuda" if "-cuda" in _m else None
 TORCH = DEV is not None
 if TORCH and sys.platform == "darwin":  # faiss + torch libomp clash on macOS only
+    os.environ["NEO_EMEANS_NO_FAISS"] = "1"
+if _m.endswith("-numpy"):  # minimal install: pure NumPy/BLAS kernels, no faiss
     os.environ["NEO_EMEANS_NO_FAISS"] = "1"
 
 import numpy as np  # noqa: E402
@@ -54,7 +56,8 @@ def main():
     init = X[np.random.RandomState(seed).permutation(n)[:k]]
     B, a0 = resolve_recipe(n, k, d, T)
     from neo_emeans._assign import faiss as _faiss
-    ev = dict(backend="faiss") if _faiss is not None else dict(backend="torch", device=DEV)
+    ev = (dict(backend="faiss") if _faiss is not None else
+          dict(backend="numpy") if not TORCH else dict(backend="torch", device=DEV))
     own_U = None
     prec = "fp32" if meth_has(c, "-fp32") else None
     if c.get("threads"):  # CPU thread-scaling runs

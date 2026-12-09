@@ -135,6 +135,15 @@ def cpu():
             run(dict(base, method=meth, seed=0, T=3, threads=th), out)
 
 
+def cpu_numpy():
+    """CPU without faiss (pure NumPy/BLAS kernels, the minimal install)."""
+    out = os.path.join(ROOT, "results", "cpu.jsonl")
+    for n, d, k in [(10 ** 6, 32, 256), (10 ** 6, 128, 1024)]:
+        base = ensure_data(n, d, k, 0.1, 0.01)
+        for T in (1, 3):
+            run(dict(base, method="neoem-numpy", seed=0, T=T), out)
+
+
 def beta():
     out = os.path.join(ROOT, "results", "beta.jsonl")
     for b in (0.01, 0.001, 0.0002):
@@ -166,5 +175,5 @@ def separation():
 
 if __name__ == "__main__":
     os.makedirs(os.path.join(ROOT, "results"), exist_ok=True)
-    {"scale": scale, "scale_gpu": scale_gpu, "scale_neokm": scale_neokm, "cpu": cpu, "beta": beta,
+    {"scale": scale, "scale_gpu": scale_gpu, "scale_neokm": scale_neokm, "cpu_numpy": cpu_numpy, "cpu": cpu, "beta": beta,
      "separation": separation}[sys.argv[1]]()

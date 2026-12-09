@@ -34,6 +34,7 @@ NAMES = {"kmeans": "k-means (Lloyd 25 it, faiss CPU) + NEO assign",
          "emeans-cuda": "e-means (faiss GPU, Triton) + NEO assign",
          "neoem": "NEO-e-means (CPU, faiss)",
          "neoem-thr": "NEO-e-means threshold (CPU)",
+         "neoem-numpy": "NEO-e-means (CPU, pure NumPy, no faiss)",
          "neoem-cuda": "NEO-e-means (A100, TF32)",
          "neoem-thr-cuda": "NEO-e-means threshold (A100, TF32)",
          "neoem-cuda-fp32": "NEO-e-means (A100, FP32)",
@@ -185,6 +186,10 @@ def main():
                 r["outlier_f1"]))
         lines.append("")
     sc = load("scale_a100.jsonl")
+    nk = load("scale_neokm.jsonl")  # NEO-K-Means re-run with the exact small-m search
+    if nk:
+        done = {r["cfg"]["n"] for r in nk}
+        sc = [r for r in sc if not (r["cfg"]["method"] == "neokm" and r["cfg"]["n"] in done)] + nk
     if sc:
         lines += scale_table(sc, "Scaling on an A100 80GB server (30-core CPU quota)")
         plots(sc, "scale_a100_time_vs_objective.png")
