@@ -1,0 +1,105 @@
+"""Torch backend tests. Run in a separate process from faiss on macOS:
+NEO_EMEANS_NO_FAISS=1 pytest tests/test_torch.py"""
+import os
+
+import numpy as np
+import pytest
+
+if os.environ.get("NEO_EMEANS_NO_FAISS", "0") in ("", "0"):
+    pytest.skip("set NEO_EMEANS_NO_FAISS=1 to run torch tests (libomp clash with faiss)",
+                allow_module_level=True)
+torch = pytest.importorskip("torch")
+
+from neo_emeans import NeoEmeans, average_f1, make_neo_blobs, neo_select, outlier_scores
+from neo_emeans.torch_backend import NeoEmeansTorch, _neo_select_t
+
+DEVICES = ["cpu"] + (["mps"] if torch.backends.mps.is_available() else []) \
+    + (["cuda"] if torch.cuda.is_available() else [])
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_device_select_matches_numpy(device):
+    rng = np.random.default_rng(0)
+    dist = np.sort(rng.random((4000, 6)).astype("f4"), axis=1)
+    idx = np.argsort(rng.random((4000, 6)), axis=1)
+    ref = neo_select(dist, idx, 400, 40)
+    got = _neo_select_t(torch.as_tensor(dist, device=device), 40, 440).cpu().numpy()
+    np.testing.assert_array_equal(got, ref)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("mode", ["batch", "threshold"])
+def test_torch_matches_numpy_backend(device, mode):
+    X, Ut, _, iso = make_neo_blobs(20000, 8, 10, alpha=0.15, beta=0.01, seed=7)
+    a = NeoEmeans(8, 10, 0.15, 0.01, nepochs=3, seed=1, assign_mode=mode, backend="numpy")
+    ca, Ua = a.train(X)
+    b = NeoEmeansTorch(8, 10, 0.15, 0.01, nepochs=3, seed=1, assign_mode=mode, device=device,
+                       precision="fp32")
+    cb, Ub = b.train(X)
+    assert Ub.nnz == 20000 + 3000
+    assert b.n_splits == a.n_splits
+    np.testing.assert_allclose(cb, ca, rtol=2e-3, atol=2e-3)
+    assert abs(average_f1(Ub, Ut) - average_f1(Ua, Ut)) < 0.01
+    assert outlier_scores(Ub, iso)["f1"] > 0.95
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+@pytest.mark.parametrize("k,d,m", [(1024, 32, 5), (1000, 17, 8), (300, 100, 3)])
+def test_triton_topm_exact(k, d, m):
+    from neo_emeans.triton_topm import topm_triton
+    g = torch.Generator(device="cuda").manual_seed(0)
+    x = torch.randn(20000, d, device="cuda", generator=g)
+    C = torch.randn(k, d, device="cuda", generator=g)
+    v, i = topm_triton(x, C, (C * C).sum(1), m, "ieee")
+    ref = torch.topk(torch.cdist(x.double(), C.double()).pow(2), m, 1, largest=False)
+    assert (i == ref.indices).float().mean() > 0.9999
+    torch.testing.assert_close(v.double(), ref.values, rtol=1e-4, atol=1e-3)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+def test_cuda_large_k_training_uses_triton():
+    X, Ut, _, iso = make_neo_blobs(60000, 16, 512, alpha=0.1, beta=0.01, seed=3, nn_dist=4)
+    a = NeoEmeans(16, 512, 0.1, 0.01, nepochs=2, seed=0).train(X)
+    for prec in ("fp32", "tf32"):
+        b = NeoEmeansTorch(16, 512, 0.1, 0.01, nepochs=2, seed=0, device="cuda", precision=prec)
+        cb, Ub = b.train(X)
+        assert Ub.nnz == 60000 + 6000
+        assert abs(average_f1(Ub, Ut) - average_f1(a[1], Ut)) < 0.02
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_device_global_select_matches_numpy(device):
+    from neo_emeans import topm_search, memberships_to_csr
+    from neo_emeans.torch_backend import exact_global_select_t
+    import scipy.sparse as sp
+    rng = np.random.default_rng(5)
+    x = rng.standard_normal((4000, 6)).astype("f4")
+    c = (0.3 * rng.standard_normal((50, 6))).astype("f4")
+    df, idf = topm_search(x, c, 50, backend="numpy")
+    ref = memberships_to_csr(neo_select(df, idf, 1200, 40), idf, 50)
+    d2, i2 = topm_search(x, c, 2, backend="numpy")
+    xt, ct = torch.as_tensor(x, device=device), torch.as_tensor(c, device=device)
+
+    def search(rows, w):
+        d_, i_ = topm_search(xt[rows].cpu().numpy(), c, w, backend="numpy")
+        return torch.as_tensor(d_, device=device), torch.as_tensor(i_, device=device)
+    if device == "mps":
+        pytest.skip("MPS uses the host selection path")
+    r, cc, info = exact_global_select_t(torch.as_tensor(d2, device=device),
+                                        torch.as_tensor(i2, device=device), 50, 1200, 40, search)
+    U = sp.csr_matrix((np.ones(len(r), bool), (r.cpu().numpy(), cc.cpu().numpy())), shape=(4000, 50))
+    assert info["widened_rows"] > 0
+    assert (U != ref).nnz == 0
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_emeans_tensor_drop_in(device):
+    from neo_emeans import Emeans
+    X, Ut, _, iso = make_neo_blobs(20000, 8, 10, alpha=0.15, beta=0.01, seed=7, nn_dist=4)
+    xt = torch.as_tensor(X, device=device)
+    em = Emeans(8, 10, nepochs=3, alpha=0.15, beta=0.01, seed=0, precision="fp32")
+    C, lab = em.train(xt)
+    assert C.device.type == xt.device.type and lab.device.type == xt.device.type
+    assert em.memberships.nnz == 23000
+    d_, a_ = em.assign(xt[:100])
+    assert a_.shape == (100,) and d_.device.type == xt.device.type

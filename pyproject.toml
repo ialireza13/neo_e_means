@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "neo-emeans"
+version = "0.1.0"
+description = "NEO-e-means: non-exhaustive, overlapping k-means (NEO-K-Means) trained with e-means mini-batch EMA updates; drop-in replacement for faiss e-means"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.10"
+keywords = ["clustering", "k-means", "e-means", "overlapping clustering", "outlier detection",
+            "NEO-K-Means", "faiss", "gpu"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = ["numpy>=1.23", "scipy>=1.9"]
+
+[project.optional-dependencies]
+faiss = ["faiss-cpu>=1.16"]
+torch = ["torch>=2.2"]
+all = ["faiss-cpu>=1.16", "torch>=2.2"]
+dev = ["pytest", "scikit-learn", "matplotlib", "pandas", "faiss-cpu>=1.16", "build", "twine"]
+
+[tool.setuptools]
+packages = ["neo_emeans"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
