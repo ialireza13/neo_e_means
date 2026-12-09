@@ -108,6 +108,29 @@ def beta_table(rows):
     return out + [""]
 
 
+def cpu_table(rows):
+    out = ["## CPU only (A100 server, 32 OpenMP threads on a ~30-core quota, faiss kernels)", "",
+           "alpha=0.1, beta=0.01, n=1e6, one seed. Time is training (+ NEO assignment for e-means); "
+           "objective = NEO objective per point (lower is better).", "",
+           "| d | k | method | time (s) | train obj | avg F1 |", "|---|---|---|---|---|---|"]
+    grid = [r for r in rows if not r["cfg"].get("threads")]
+    for key in sorted({(r["cfg"]["d"], r["cfg"]["k"]) for r in grid}):
+        sub = [r for r in grid if (r["cfg"]["d"], r["cfg"]["k"]) == key]
+        for r in sorted(sub, key=lambda r: (r["cfg"]["method"], r["cfg"].get("T", 0))):
+            out.append("| %d | %d | %s | %.2f | %.4f | %.4f |" % (
+                key[0], key[1], pretty(label(r["cfg"])), r["time"], r["train_obj"], r["f1"]))
+    th = [r for r in rows if r["cfg"].get("threads")]
+    if th:
+        out += ["", "### Thread scaling (n=1e6, d=64, k=1024, T=3)", "",
+                "| threads | e-means (s) | NEO-e-means (s) | ratio |", "|---|---|---|---|"]
+        g = agg(th, lambda r: (r["cfg"]["threads"], r["cfg"]["method"]))
+        for t in sorted({r["cfg"]["threads"] for r in th}):
+            e = g.get((t, "emeans"), [{}])[0].get("time", np.nan)
+            nm = g.get((t, "neoem"), [{}])[0].get("time", np.nan)
+            out.append("| %d | %.2f | %.2f | %.2f |" % (t, e, nm, nm / e))
+    return out + [""]
+
+
 def plots(rows, fname="scale_time_vs_objective.png"):
     import matplotlib
     matplotlib.use("Agg")
@@ -167,6 +190,9 @@ def main():
     if sc:
         lines += scale_table(sc, "Scaling on an A100 80GB server (30-core CPU quota)")
         plots(sc, "scale_a100_time_vs_objective.png")
+    cp = load("cpu.jsonl")
+    if cp:
+        lines += cpu_table(cp)
     real = os.path.join(R, "real.json")
     if os.path.exists(real):
         rows = json.load(open(real))

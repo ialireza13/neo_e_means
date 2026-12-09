@@ -73,19 +73,30 @@ def scale():
 
 
 def scale_gpu():
-    """Full scaling on the A100 server: n = 1e4 .. 1e8, CPU (faiss) and CUDA methods."""
+    """Full scaling on the A100 server: n = 1e4 .. 1e8, CPU (faiss) and CUDA methods.
+
+    Args: optional sizes (e.g. 10000000) and --from-seed=S. Full-batch NEO-K-Means takes
+    ~3.75 h per run at n=1e7 on the 30-core quota, so it runs once there and not at 1e8;
+    at 1e8 only one-pass CPU NEO-e-means and the GPU methods run.
+    """
     out = os.path.join(ROOT, "results", "scale_a100.jsonl")
     sizes = [(10 ** 4, 32, 16, 3), (10 ** 5, 32, 64, 3), (10 ** 6, 32, 256, 3),
              (10 ** 7, 32, 1024, 2), (10 ** 8, 32, 4096, 1)]
-    if len(sys.argv) > 2:
-        sizes = [s for s in sizes if str(s[0]) in sys.argv[2:]]
+    args = [a for a in sys.argv[2:] if not a.startswith("--")]
+    from_seed = int(next((a.split("=")[1] for a in sys.argv[2:] if a.startswith("--from-seed=")), 0))
+    if args:
+        sizes = [s for s in sizes if str(s[0]) in args]
+    full = [("kmeans", [None]), ("neokm", [None]), ("emeans", [5]), ("emeans-cuda", [5]),
+            ("neoem", [1, 2, 3, 5]), ("neoem-thr", [3]), ("neoem-cuda", [1, 2, 3, 5]),
+            ("neoem-thr-cuda", [3]), ("neoem-cuda-fp32", [3])]
+    huge = [("neoem-cuda", [1, 2, 3]), ("neoem-thr-cuda", [3]), ("neoem-cuda-fp32", [3]),
+            ("emeans-cuda", [3]), ("neoem", [1])]
     for n, d, k, seeds in sizes:
         base = ensure_data(n, d, k, 0.1, 0.01)
-        for seed in range(seeds):
-            for meth, Ts in [("kmeans", [None]), ("neokm", [None]), ("emeans", [5]),
-                             ("emeans-cuda", [5]), ("neoem", [1, 2, 3, 5]), ("neoem-thr", [3]),
-                             ("neoem-cuda", [1, 2, 3, 5]), ("neoem-thr-cuda", [3]),
-                             ("neoem-cuda-fp32", [3])]:
+        for seed in range(from_seed, seeds):
+            for meth, Ts in (huge if n >= 10 ** 8 else full):
+                if meth == "neokm" and n >= 10 ** 7 and seed > 0:
+                    continue
                 for T in Ts:
                     cfg = dict(base, method=meth, seed=seed)
                     if T is not None:
@@ -93,11 +104,21 @@ def scale_gpu():
                     run(cfg, out)
 
 
+def scale_neokm():
+    """Re-run full-batch NEO-K-Means for the scaling table with the exact small-m search."""
+    out = os.path.join(ROOT, "results", "scale_neokm.jsonl")
+    for n, d, k, seeds in [(10 ** 4, 32, 16, 3), (10 ** 5, 32, 64, 3), (10 ** 6, 32, 256, 3),
+                           (10 ** 7, 32, 1024, 2)]:
+        base = ensure_data(n, d, k, 0.1, 0.01)
+        for seed in range(seeds):
+            run(dict(base, method="neokm", seed=seed), out)
+
+
 def cpu():
     """CPU-only comparison on the server: dimension, k and thread scaling."""
     out = os.path.join(ROOT, "results", "cpu.jsonl")
     grid = [(10 ** 6, 32, 256), (10 ** 6, 32, 4096), (10 ** 6, 128, 1024), (10 ** 6, 768, 1024),
-            (10 ** 6, 128, 16384), (10 ** 7, 32, 1024)]
+            (10 ** 6, 128, 16384)]
     for n, d, k in grid:
         base = ensure_data(n, d, k, 0.1, 0.01)
         for meth, Ts in [("emeans", [3]), ("neoem", [1, 3]), ("neoem-thr", [3]), ("neokm", [None])]:
@@ -145,5 +166,5 @@ def separation():
 
 if __name__ == "__main__":
     os.makedirs(os.path.join(ROOT, "results"), exist_ok=True)
-    {"scale": scale, "scale_gpu": scale_gpu, "cpu": cpu, "beta": beta,
+    {"scale": scale, "scale_gpu": scale_gpu, "scale_neokm": scale_neokm, "cpu": cpu, "beta": beta,
      "separation": separation}[sys.argv[1]]()

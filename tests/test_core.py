@@ -222,3 +222,16 @@ def test_exact_global_select_ragged_widening_is_exact():
     U, info = exact_global_select(d2, i2, 50, na, nb, lambda r, w: topm_search(x[r], c, w))
     assert info["widened_rows"] > 0 and info["pieces"] > 2
     assert (U != ref).nnz == 0
+
+
+def test_neo_kmeans_small_m_is_exact():
+    """The default small candidate width (with widening) equals the full m=k search."""
+    rng = np.random.default_rng(3)
+    X = (rng.normal(size=(3000, 8)) + rng.integers(0, 4, 3000)[:, None] * 2.0).astype(np.float32)
+    init = X[:12].copy()
+    for a, b in [(0.1, 0.01), (1.5, 0.05)]:
+        C1, U1, h1 = neo_kmeans(X, 12, a, b, init_centroids=init, max_iter=8)
+        C2, U2, h2 = neo_kmeans(X, 12, a, b, init_centroids=init, max_iter=8, m=12)
+        assert (U1 != U2).nnz == 0
+        np.testing.assert_allclose(h1, h2, rtol=1e-6)
+        np.testing.assert_allclose(C1, C2, rtol=1e-5, atol=1e-5)

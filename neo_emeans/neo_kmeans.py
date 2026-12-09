@@ -114,7 +114,9 @@ def neo_kmeans(x, k, alpha, beta, init_centroids=None, init_labels=None, max_ite
     """
     x = np.ascontiguousarray(x, dtype=np.float32)
     n = x.shape[0]
-    m = k if m is None else min(m, k)
+    from .neo_emeans import default_m, exact_global_select
+    # A small candidate width is exact too: saturated rows are re-searched wider.
+    m = default_m(k, alpha, beta) if m is None else min(m, k)
     if init_labels is not None:
         U0 = sp.csr_matrix((np.ones(n, bool), (np.arange(n), np.asarray(init_labels))),
                            shape=(n, k))
@@ -125,7 +127,6 @@ def neo_kmeans(x, k, alpha, beta, init_centroids=None, init_labels=None, max_ite
         rng = np.random.default_rng(seed)
         C = x[rng.choice(n, k, replace=False)].copy()
     alphaN, betaN = int(round(alpha * n)), int(round(beta * n))
-    from .neo_emeans import exact_global_select
     history, J_old, U = [], np.inf, None
     for t in range(max_iter):
         dist, idx = topm_search(x, C, m, backend=backend)
