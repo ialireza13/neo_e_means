@@ -1,0 +1,200 @@
+[
+ {
+  "dataset": "synth2 (paper file)",
+  "method": "k-means",
+  "n": 1000,
+  "alpha": 0.103,
+  "beta": 0.005,
+  "f1": 0.9476743078183654,
+  "outlier_f1": 0.0,
+  "n_unassigned": 0,
+  "n_outliers": 5
+ },
+ {
+  "dataset": "synth2 (paper file)",
+  "method": "e-means",
+  "n": 1000,
+  "alpha": 0.103,
+  "beta": 0.005,
+  "f1": 0.9476743078183654,
+  "outlier_f1": 0.0,
+  "n_unassigned": 0,
+  "n_outliers": 5
+ },
+ {
+  "dataset": "synth2 (paper file)",
+  "method": "e-means + NEO assign",
+  "n": 1000,
+  "alpha": 0.103,
+  "beta": 0.005,
+  "f1": 0.9968545523221386,
+  "outlier_f1": 1.0,
+  "n_unassigned": 5,
+  "n_outliers": 5
+ },
+ {
+  "dataset": "synth2 (paper file)",
+  "method": "NEO-K-Means",
+  "n": 1000,
+  "alpha": 0.103,
+  "beta": 0.005,
+  "f1": 0.9959471830695511,
+  "outlier_f1": 1.0,
+  "n_unassigned": 5,
+  "n_outliers": 5
+ },
+ {
+  "dataset": "synth2 (paper file)",
+  "method": "NEO-e-means (batch)",
+  "n": 1000,
+  "alpha": 0.103,
+  "beta": 0.005,
+  "f1": 0.9923167409915149,
+  "outlier_f1": 1.0,
+  "n_unassigned": 5,
+  "n_outliers": 5
+ },
+ {
+  "dataset": "synth2 (paper file)",
+  "method": "NEO-e-means (threshold)",
+  "n": 1000,
+  "alpha": 0.103,
+  "beta": 0.005,
+  "f1": 0.9923167409915149,
+  "outlier_f1": 1.0,
+  "n_unassigned": 5,
+  "n_outliers": 5
+ },
+ {
+  "dataset": "synth1 (regenerated)",
+  "method": "k-means",
+  "n": 5000,
+  "alpha": 0.0,
+  "beta": 0.0,
+  "f1": 0.952394387906385,
+  "outlier_f1": 1.0,
+  "n_unassigned": 0,
+  "n_outliers": 0
+ },
+ {
+  "dataset": "synth1 (regenerated)",
+  "method": "e-means",
+  "n": 5000,
+  "alpha": 0.0,
+  "beta": 0.0,
+  "f1": 0.952394387906385,
+  "outlier_f1": 1.0,
+  "n_unassigned": 0,
+  "n_outliers": 0
+ },
+ {
+  "dataset": "synth1 (regenerated)",
+  "method": "e-means + NEO assign",
+  "n": 5000,
+  "alpha": 0.0,
+  "beta": 0.0,
+  "f1": 0.952394387906385,
+  "outlier_f1": 1.0,
+  "n_unassigned": 0,
+  "n_outliers": 0
+ },
+ {
+  "dataset": "synth1 (regenerated)",
+  "method": "NEO-K-Means",
+  "n": 5000,
+  "alpha": 0.0,
+  "beta": 0.0,
+  "f1": 0.952394387906385,
+  "outlier_f1": 1.0,
+  "n_unassigned": 0,
+  "n_outliers": 0
+ },
+ {
+  "dataset": "synth1 (regenerated)",
+  "method": "NEO-e-means (batch)",
+  "n": 5000,
+  "alpha": 0.0,
+  "beta": 0.0,
+  "f1": 0.952394387906385,
+  "outlier_f1": 1.0,
+  "n_unassigned": 0,
+  "n_outliers": 0
+ },
+ {
+  "dataset": "synth1 (regenerated)",
+  "method": "NEO-e-means (threshold)",
+  "n": 5000,
+  "alpha": 0.0,
+  "beta": 0.0,
+  "f1": 0.952394387906385,
+  "outlier_f1": 1.0,
+  "n_unassigned": 0,
+  "n_outliers": 0
+ },
+ {
+  "dataset": "synth3 (regenerated)",
+  "method": "k-means",
+  "n": 6000,
+  "alpha": 0.0,
+  "beta": 0.001,
+  "f1": 0.9518797077813377,
+  "outlier_f1": 0.0,
+  "n_unassigned": 0,
+  "n_outliers": 6
+ },
+ {
+  "dataset": "synth3 (regenerated)",
+  "method": "e-means",
+  "n": 6000,
+  "alpha": 0.0,
+  "beta": 0.001,
+  "f1": 0.9518797077813377,
+  "outlier_f1": 0.0,
+  "n_unassigned": 0,
+  "n_outliers": 6
+ },
+ {
+  "dataset": "synth3 (regenerated)",
+  "method": "e-means + NEO assign",
+  "n": 6000,
+  "alpha": 0.0,
+  "beta": 0.001,
+  "f1": 0.9528347033683986,
+  "outlier_f1": 1.0,
+  "n_unassigned": 6,
+  "n_outliers": 6
+ },
+ {
+  "dataset": "synth3 (regenerated)",
+  "method": "NEO-K-Means",
+  "n": 6000,
+  "alpha": 0.0,
+  "beta": 0.001,
+  "f1": 0.9528347033683986,
+  "outlier_f1": 1.0,
+  "n_unassigned": 6,
+  "n_outliers": 6
+ },
+ {
+  "dataset": "synth3 (regenerated)",
+  "method": "NEO-e-means (batch)",
+  "n": 6000,
+  "alpha": 0.0,
+  "beta": 0.001,
+  "f1": 0.9528335682198094,
+  "outlier_f1": 1.0,
+  "n_unassigned": 6,
+  "n_outliers": 6
+ },
+ {
+  "dataset": "synth3 (regenerated)",
+  "method": "NEO-e-means (threshold)",
+  "n": 6000,
+  "alpha": 0.0,
+  "beta": 0.001,
+  "f1": 0.9528347033683986,
+  "outlier_f1": 1.0,
+  "n_unassigned": 6,
+  "n_outliers": 6
+ }
+]

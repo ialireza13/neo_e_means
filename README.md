@@ -55,7 +55,7 @@ centroids, labels = em.train(xg)                # tensors on the input's device
 
 Per mini-batch (batch size and step from the e-means scaling laws, cosine-annealed step):
 
-1. **Top-m search:** the m nearest centroids per row. m adapts during training.
+1. **Top-m search:** the m nearest centroids per row (default m = max(4, ⌈2(1+α+β)⌉+2), capped at k).
 2. **NEO assignment** (Algorithm 1 of NEO-K-Means): phase 1 assigns the (1−β)B rows closest
    to their nearest centroid; phase 2 adds the (α+β)B smallest remaining (row, centroid)
    pairs. Budgets are stochastically rounded, so they stay unbiased when βB < 1.
@@ -99,6 +99,17 @@ NEO_EMEANS_NO_FAISS=1 pytest -q tests/test_torch.py          # torch CPU/MPS/CUD
 ```
 
 ## Results
+
+Headline numbers (A100 server; synthetic d=32, α=0.1, β=0.01; objective relative to 25
+iterations of full-batch NEO-K-Means):
+
+| n, k | NEO-K-Means (CPU) | NEO-e-means, CPU (faiss) | NEO-e-means, A100 |
+|---|---|---|---|
+| 10⁶, 256 | 29.1 s, F1 0.896 | 3.5 s, −0.27%, F1 0.961 | 0.29 s, −0.26%, F1 0.960 |
+| 10⁷, 1024 | 708 s, F1 0.851 | 60 s (T=2), −0.16%, F1 0.946 | 3.0 s (T=2), −0.16%, F1 0.946 |
+
+On the paper's real datasets it matches NEO-K-Means and the published F1 (yeast 0.373 vs
+0.366, music 0.554 vs 0.550 with the paper's α heuristic).
 
 See [RESULTS.md](RESULTS.md) (A100 scaling 10⁴→10⁸, paper datasets, ablations) and
 [NOTES.md](NOTES.md) (design decisions, review of the original idea, open questions).

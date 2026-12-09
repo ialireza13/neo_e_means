@@ -1,0 +1,11 @@
+neokm          n=10000     k=16    T=-    seed=0     0.14s  train 34.33401  test 34.28778  F1 0.9809  out 1.000
+neokm          n=10000     k=16    T=-    seed=1     0.19s  train 34.33397  test 34.28717  F1 0.9814  out 1.000
+neokm          n=10000     k=16    T=-    seed=2     0.23s  train 34.33534  test 34.29001  F1 0.9786  out 1.000
+neokm          n=100000    k=64    T=-    seed=0     1.89s  train 33.79209  test 33.82158  F1 0.9346  out 1.000
+neokm          n=100000    k=64    T=-    seed=1     1.92s  train 33.78135  test 33.81826  F1 0.9526  out 1.000
+neokm          n=100000    k=64    T=-    seed=2     1.91s  train 33.84297  test 33.87578  F1 0.9341  out 0.999
+neokm          n=1000000   k=256   T=-    seed=0    29.03s  train 33.32976  test 33.35561  F1 0.8865  out 1.000
+neokm          n=1000000   k=256   T=-    seed=1    29.27s  train 33.28589  test 33.30911  F1 0.9107  out 1.000
+neokm          n=1000000   k=256   T=-    seed=2    28.87s  train 33.36277  test 33.37476  F1 0.8896  out 1.000
+neokm          n=10000000  k=1024  T=-    seed=0   696.00s  train 32.77370  test 32.78161  F1 0.8498  out 1.000
+neokm          n=10000000  k=1024  T=-    seed=1   720.00s  train 32.79640  test 32.81873  F1 0.8522  out 1.000

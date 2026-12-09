@@ -1,0 +1,10 @@
+neoem          n=200000    k=64    T=3    seed=0     0.83s  train 16.93111  test 16.94473  F1 0.9556  out 1.000
+neoem          n=200000    k=64    T=3    seed=0     0.75s  train 16.94735  test 16.96124  F1 0.9613  out 1.000
+neoem-thr      n=200000    k=64    T=3    seed=0     0.79s  train 16.89039  test 16.90606  F1 0.9766  out 1.000
+neoem-thr      n=200000    k=64    T=3    seed=0     0.76s  train 16.90606  test 16.92055  F1 0.9801  out 1.000
+neoem          n=200000    k=64    T=3    seed=0     0.34s  train 16.89038  test 16.90588  F1 0.9765  out 1.000
+neoem          n=200000    k=64    T=3    seed=0     0.26s  train 16.90548  test 16.92093  F1 0.9800  out 1.000
+neoem-thr      n=200000    k=64    T=3    seed=0     0.30s  train 16.89041  test 16.90602  F1 0.9765  out 1.000
+neoem-thr      n=200000    k=64    T=3    seed=0     0.24s  train 16.90600  test 16.92104  F1 0.9795  out 1.000
+neoem          n=200000    k=64    T=3    seed=0     0.38s  train 16.89037  test 16.90559  F1 0.9761  out 1.000
+neoem          n=200000    k=64    T=3    seed=0     0.32s  train 16.90615  test 16.92054  F1 0.9796  out 1.000

@@ -2,11 +2,12 @@
 import collections
 import json
 import os
+import sys
 
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-R = os.path.join(ROOT, "results")
+R = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(ROOT, "results")
 
 
 def load(name):
@@ -117,7 +118,8 @@ def cpu_table(rows):
         sub = [r for r in grid if (r["cfg"]["d"], r["cfg"]["k"]) == key]
         for r in sorted(sub, key=lambda r: (r["cfg"]["method"], r["cfg"].get("T", 0))):
             out.append("| %d | %d | %s | %.2f | %.4f | %.4f |" % (
-                key[0], key[1], pretty(label(r["cfg"])), r["time"], r["train_obj"], r["f1"]))
+                key[0], key[1], pretty(label(r["cfg"])).replace("25 it", "%d it" % r["cfg"].get("iters", 25)),
+                r["time"], r["train_obj"], r["f1"]))
     th = load("cpu_threads.jsonl") or [r for r in rows if r["cfg"].get("threads")]
     if th:
         out += ["", "### Thread scaling (n=1e6, d=64, k=1024, T=3; OpenMP and BLAS threads limited)", "",
@@ -190,6 +192,9 @@ def main():
     if nk:
         done = {r["cfg"]["n"] for r in nk}
         sc = [r for r in sc if not (r["cfg"]["method"] == "neokm" and r["cfg"]["n"] in done)] + nk
+    # A config run twice keeps its last result; scale_rerun.jsonl holds re-runs of single
+    # configs whose first timing was disturbed.
+    sc = list({json.dumps(r["cfg"], sort_keys=True): r for r in sc + load("scale_rerun.jsonl")}.values())
     if sc:
         lines += scale_table(sc, "Scaling on an A100 80GB server (30-core CPU quota)")
         plots(sc, "scale_a100_time_vs_objective.png")

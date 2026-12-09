@@ -81,3 +81,10 @@
      threads faiss slowed down ~4.5×, so all server CPU runs use `OMP_NUM_THREADS=32`.
    - Concurrent jobs on the box corrupt timings; the final pipeline runs everything
      sequentially.
+9. **Full-batch baseline cost.** `neo_kmeans` used to search all k candidates per row (m = k).
+   At n=10⁷, k=1024 that means ~80 GB of candidates and 3.75 h per run. It now uses the small
+   default m, with exact widening of saturated rows: identical memberships (tested), 19× faster
+   (708 s). All the NEO-K-Means numbers in RESULTS.md use the fast version.
+10. **Generated data at high d.** With 4σ center spacing, the clusters at d ≥ 128 overlap almost
+    completely (noise norm √d·σ). F1 is near zero for every method, so the CPU suite uses those
+    shapes only for time and objective.

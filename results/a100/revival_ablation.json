@@ -1,0 +1,212 @@
+[
+ {
+  "dataset": "yeast",
+  "method": "NEO-K-Means",
+  "f1": 0.3580034180451719,
+  "f1_std": 0.0013096256112578872,
+  "obj": 5.636203667793976
+ },
+ {
+  "dataset": "yeast",
+  "method": "NEO-e-means neo-cost",
+  "f1": 0.35701267794241864,
+  "f1_std": 0.004649727379224877,
+  "obj": 5.637834621681672
+ },
+ {
+  "dataset": "yeast",
+  "method": "NEO-e-means primary-cost",
+  "f1": 0.34213548149324496,
+  "f1_std": 0.004247630587501076,
+  "obj": 5.696902888438698
+ },
+ {
+  "dataset": "yeast",
+  "method": "NEO-e-means mass",
+  "f1": 0.35701267794241864,
+  "f1_std": 0.004649727379224877,
+  "obj": 5.637834621681672
+ },
+ {
+  "dataset": "yeast",
+  "method": "NEO-e-means none",
+  "f1": 0.35701267794241864,
+  "f1_std": 0.004649727379224877,
+  "obj": 5.637834621681672
+ },
+ {
+  "dataset": "music (emotions)",
+  "method": "NEO-K-Means",
+  "f1": 0.5235762544629444,
+  "f1_std": 0.0020981147888220844,
+  "obj": 1.7019773292400786
+ },
+ {
+  "dataset": "music (emotions)",
+  "method": "NEO-e-means neo-cost",
+  "f1": 0.5249595778437806,
+  "f1_std": 0.0040904202878470665,
+  "obj": 1.7026918325416154
+ },
+ {
+  "dataset": "music (emotions)",
+  "method": "NEO-e-means primary-cost",
+  "f1": 0.5212724165867075,
+  "f1_std": 0.016346329318319988,
+  "obj": 1.7429110615339891
+ },
+ {
+  "dataset": "music (emotions)",
+  "method": "NEO-e-means mass",
+  "f1": 0.5249595778437806,
+  "f1_std": 0.0040904202878470665,
+  "obj": 1.7026918325416154
+ },
+ {
+  "dataset": "music (emotions)",
+  "method": "NEO-e-means none",
+  "f1": 0.5249595778437806,
+  "f1_std": 0.0040904202878470665,
+  "obj": 1.7026918325416154
+ },
+ {
+  "dataset": "scene",
+  "method": "NEO-K-Means",
+  "f1": 0.5825089448626152,
+  "f1_std": 0.04184059733533397,
+  "obj": 7.913026962465501
+ },
+ {
+  "dataset": "scene",
+  "method": "NEO-e-means neo-cost",
+  "f1": 0.6045480236332732,
+  "f1_std": 0.00828474790705675,
+  "obj": 7.887302571185951
+ },
+ {
+  "dataset": "scene",
+  "method": "NEO-e-means primary-cost",
+  "f1": 0.6045480236332732,
+  "f1_std": 0.00828474790705675,
+  "obj": 7.887302571185951
+ },
+ {
+  "dataset": "scene",
+  "method": "NEO-e-means mass",
+  "f1": 0.6065378754645557,
+  "f1_std": 0.0066648879540095836,
+  "obj": 7.888917679681687
+ },
+ {
+  "dataset": "scene",
+  "method": "NEO-e-means none",
+  "f1": 0.6162213669601381,
+  "f1_std": 0.005510468446326856,
+  "obj": 7.9544893654937
+ },
+ {
+  "dataset": "synth n=1e5 k=64 alpha=0.1",
+  "method": "NEO-K-Means",
+  "f1": 0.941186517927535,
+  "f1_std": 0.007132500081280672,
+  "obj": 33.810507950698856
+ },
+ {
+  "dataset": "synth n=1e5 k=64 alpha=0.1",
+  "method": "NEO-e-means neo-cost",
+  "f1": 0.9709959862591389,
+  "f1_std": 0.005231283309832601,
+  "obj": 33.71903520164871
+ },
+ {
+  "dataset": "synth n=1e5 k=64 alpha=0.1",
+  "method": "NEO-e-means primary-cost",
+  "f1": 0.9754208038017863,
+  "f1_std": 0.000368900192108038,
+  "obj": 33.71410284355354
+ },
+ {
+  "dataset": "synth n=1e5 k=64 alpha=0.1",
+  "method": "NEO-e-means mass",
+  "f1": 0.9550249924244465,
+  "f1_std": 0.01368012663749593,
+  "obj": 33.75433964363861
+ },
+ {
+  "dataset": "synth n=1e5 k=64 alpha=0.1",
+  "method": "NEO-e-means none",
+  "f1": 0.9500070776420022,
+  "f1_std": 0.017672094227903133,
+  "obj": 33.780747773797984
+ },
+ {
+  "dataset": "synth n=1e5 k=64 alpha=1",
+  "method": "NEO-K-Means",
+  "f1": 0.7241484664355349,
+  "f1_std": 0.01973533327628273,
+  "obj": 58.43565087055016
+ },
+ {
+  "dataset": "synth n=1e5 k=64 alpha=1",
+  "method": "NEO-e-means neo-cost",
+  "f1": 0.8746320618186452,
+  "f1_std": 0.009545904216765853,
+  "obj": 58.63379669819069
+ },
+ {
+  "dataset": "synth n=1e5 k=64 alpha=1",
+  "method": "NEO-e-means primary-cost",
+  "f1": 0.8792581224907898,
+  "f1_std": 0.005260759056826556,
+  "obj": 58.65344847278404
+ },
+ {
+  "dataset": "synth n=1e5 k=64 alpha=1",
+  "method": "NEO-e-means mass",
+  "f1": 0.87211961195441,
+  "f1_std": 0.00846148230005607,
+  "obj": 58.641584654932025
+ },
+ {
+  "dataset": "synth n=1e5 k=64 alpha=1",
+  "method": "NEO-e-means none",
+  "f1": 0.8724281504691005,
+  "f1_std": 0.008442439315216497,
+  "obj": 58.667630920681006
+ },
+ {
+  "dataset": "synth n=1e5 k=64 alpha=3",
+  "method": "NEO-K-Means",
+  "f1": 0.5956008509907079,
+  "f1_std": 0.00499677081771185,
+  "obj": 116.45622895807075
+ },
+ {
+  "dataset": "synth n=1e5 k=64 alpha=3",
+  "method": "NEO-e-means neo-cost",
+  "f1": 0.7552217451579638,
+  "f1_std": 0.0072289216490702395,
+  "obj": 118.02153642891503
+ },
+ {
+  "dataset": "synth n=1e5 k=64 alpha=3",
+  "method": "NEO-e-means primary-cost",
+  "f1": 0.7728534724888771,
+  "f1_std": 0.0016618977679828488,
+  "obj": 118.05893270864105
+ },
+ {
+  "dataset": "synth n=1e5 k=64 alpha=3",
+  "method": "NEO-e-means mass",
+  "f1": 0.7541396108686855,
+  "f1_std": 0.008491708709557502,
+  "obj": 118.02231959282877
+ },
+ {
+  "dataset": "synth n=1e5 k=64 alpha=3",
+  "method": "NEO-e-means none",
+  "f1": 0.7524893545298033,
+  "f1_std": 0.010973592535412854,
+  "obj": 118.06495512434196
+ }
+]
