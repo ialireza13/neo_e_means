@@ -118,9 +118,9 @@ def cpu_table(rows):
         for r in sorted(sub, key=lambda r: (r["cfg"]["method"], r["cfg"].get("T", 0))):
             out.append("| %d | %d | %s | %.2f | %.4f | %.4f |" % (
                 key[0], key[1], pretty(label(r["cfg"])), r["time"], r["train_obj"], r["f1"]))
-    th = [r for r in rows if r["cfg"].get("threads")]
+    th = load("cpu_threads.jsonl") or [r for r in rows if r["cfg"].get("threads")]
     if th:
-        out += ["", "### Thread scaling (n=1e6, d=64, k=1024, T=3)", "",
+        out += ["", "### Thread scaling (n=1e6, d=64, k=1024, T=3; OpenMP and BLAS threads limited)", "",
                 "| threads | e-means (s) | NEO-e-means (s) | ratio |", "|---|---|---|---|"]
         g = agg(th, lambda r: (r["cfg"]["threads"], r["cfg"]["method"]))
         for t in sorted({r["cfg"]["threads"] for r in th}):

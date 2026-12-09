@@ -39,8 +39,12 @@ def data_path(c):
 
 
 def run(cfg, out):
+    env = dict(os.environ)
+    if cfg.get("threads"):  # limit OpenMP (faiss) *and* BLAS threads
+        for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+            env[v] = str(cfg["threads"])
     r = subprocess.run([PY, os.path.join(HERE, "run_one.py"), json.dumps(cfg)],
-                       capture_output=True, text=True, cwd=ROOT)
+                       capture_output=True, text=True, cwd=ROOT, env=env)
     line = [l for l in r.stdout.splitlines() if l.startswith("{")]
     if r.returncode or not line:
         print("FAILED", cfg, r.stderr[-2000:], flush=True)
@@ -129,6 +133,11 @@ def cpu():
                 if T is not None:
                     cfg["T"] = T
                 run(cfg, out)
+    cpu_threads()
+
+
+def cpu_threads():
+    out = os.path.join(ROOT, "results", "cpu_threads.jsonl")
     base = ensure_data(10 ** 6, 64, 1024, 0.1, 0.01)
     for th in (1, 4, 8, 16, 32):
         for meth in ("emeans", "neoem"):
@@ -175,5 +184,5 @@ def separation():
 
 if __name__ == "__main__":
     os.makedirs(os.path.join(ROOT, "results"), exist_ok=True)
-    {"scale": scale, "scale_gpu": scale_gpu, "scale_neokm": scale_neokm, "cpu_numpy": cpu_numpy, "cpu": cpu, "beta": beta,
+    {"scale": scale, "scale_gpu": scale_gpu, "scale_neokm": scale_neokm, "cpu_numpy": cpu_numpy, "cpu_threads": cpu_threads, "cpu": cpu, "beta": beta,
      "separation": separation}[sys.argv[1]]()
