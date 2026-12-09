@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 faiss = pytest.importorskip("faiss")
-from neo_emeans import NumpyEmeans, Emeans, make_neo_blobs, primary_labels  # noqa: E402
+from neo_e_means import NumpyEmeans, Emeans, make_neo_blobs, primary_labels  # noqa: E402
 
 
 def _x(n=12000, d=16, k=32, seed=0):

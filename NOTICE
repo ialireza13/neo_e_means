@@ -1,9 +1,9 @@
-neo-emeans includes code ported from faiss (https://github.com/facebookresearch/faiss),
+neo-e-means includes code ported from faiss (https://github.com/facebookresearch/faiss),
 faiss/contrib/e_means/base.py and e_means.py: the e-means scaling-law constants, the cosine
 step schedule, and the cost-based / mass-based dead-cluster revival rules
-(neo_emeans/_recipe.py and the revival helpers in neo_emeans/neo_emeans.py).
+(neo_e_means/_recipe.py and the revival helpers in neo_e_means/neo_e_means.py).
 Copyright (c) Meta Platforms, Inc. and affiliates. Licensed under the MIT license.
 
 The NEO-K-Means algorithm is from J. J. Whang, I. S. Dhillon and D. F. Gleich,
-"Non-exhaustive, Overlapping k-means", SIAM SDM 2015. neo_emeans/neo_kmeans.py is an
+"Non-exhaustive, Overlapping k-means", SIAM SDM 2015. neo_e_means/neo_kmeans.py is an
 independent, vectorized implementation; the authors' GPL MATLAB code is not included.

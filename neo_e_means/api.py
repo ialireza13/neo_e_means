@@ -3,7 +3,7 @@
     # before
     from faiss.contrib.e_means import NumpyEmeans, Emeans
     # after: same calls; alpha=beta=0 (the default) is e-means
-    from neo_emeans import NumpyEmeans, Emeans
+    from neo_e_means import NumpyEmeans, Emeans
     em = NumpyEmeans(d, k, nepochs=5, alpha=0.1, beta=0.01)
     centroids, labels = em.train(x)          # labels: nearest assigned centroid, -1 = outlier
     em.memberships                           # (n, k) boolean CSR: overlapping memberships
@@ -21,7 +21,7 @@ import numpy as np
 import scipy.sparse as sp
 
 from ._recipe import UNUSED_THRESHOLD
-from .neo_emeans import NeoEmeans
+from .neo_e_means import NeoEmeans
 
 __all__ = ["NumpyEmeans", "Emeans", "primary_labels"]
 
@@ -126,7 +126,7 @@ class NumpyEmeans(_Compat):
     """NEO-e-means with the interface of ``faiss.contrib.e_means.NumpyEmeans``.
 
     Extra keyword arguments: ``alpha``, ``beta`` (overlap and outlier
-    fractions; 0, 0 gives e-means) and any ``neo_emeans.NeoEmeans`` option
+    fractions; 0, 0 gives e-means) and any ``neo_e_means.NeoEmeans`` option
     (``m``, ``assign_mode``, ``removal_cost``, ``refine_iters``, ...).
     """
 

@@ -29,7 +29,7 @@ from sklearn.datasets import fetch_openml
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from neo_emeans import (NeoEmeans, average_f1, estimate_alpha_beta, labels_to_csr,  # noqa: E402
+from neo_e_means import (NeoEmeans, average_f1, estimate_alpha_beta, labels_to_csr,  # noqa: E402
                         neo_kmeans, neo_objective)
 
 DATASETS = {"yeast": 40597, "music (emotions)": 40589, "scene": 40595}

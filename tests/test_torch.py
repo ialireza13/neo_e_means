@@ -10,8 +10,8 @@ if os.environ.get("NEO_EMEANS_NO_FAISS", "0") in ("", "0"):
                 allow_module_level=True)
 torch = pytest.importorskip("torch")
 
-from neo_emeans import NeoEmeans, average_f1, make_neo_blobs, neo_select, outlier_scores
-from neo_emeans.torch_backend import NeoEmeansTorch, _neo_select_t
+from neo_e_means import NeoEmeans, average_f1, make_neo_blobs, neo_select, outlier_scores
+from neo_e_means.torch_backend import NeoEmeansTorch, _neo_select_t
 
 DEVICES = ["cpu"] + (["mps"] if torch.backends.mps.is_available() else []) \
     + (["cuda"] if torch.cuda.is_available() else [])
@@ -46,7 +46,7 @@ def test_torch_matches_numpy_backend(device, mode):
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
 @pytest.mark.parametrize("k,d,m", [(1024, 32, 5), (1000, 17, 8), (300, 100, 3)])
 def test_triton_topm_exact(k, d, m):
-    from neo_emeans.triton_topm import topm_triton
+    from neo_e_means.triton_topm import topm_triton
     g = torch.Generator(device="cuda").manual_seed(0)
     x = torch.randn(20000, d, device="cuda", generator=g)
     C = torch.randn(k, d, device="cuda", generator=g)
@@ -69,8 +69,8 @@ def test_cuda_large_k_training_uses_triton():
 
 @pytest.mark.parametrize("device", DEVICES)
 def test_device_global_select_matches_numpy(device):
-    from neo_emeans import topm_search, memberships_to_csr
-    from neo_emeans.torch_backend import exact_global_select_t
+    from neo_e_means import topm_search, memberships_to_csr
+    from neo_e_means.torch_backend import exact_global_select_t
     import scipy.sparse as sp
     rng = np.random.default_rng(5)
     x = rng.standard_normal((4000, 6)).astype("f4")
@@ -94,7 +94,7 @@ def test_device_global_select_matches_numpy(device):
 
 @pytest.mark.parametrize("device", DEVICES)
 def test_emeans_tensor_drop_in(device):
-    from neo_emeans import Emeans
+    from neo_e_means import Emeans
     X, Ut, _, iso = make_neo_blobs(20000, 8, 10, alpha=0.15, beta=0.01, seed=7, nn_dist=4)
     xt = torch.as_tensor(X, device=device)
     em = Emeans(8, 10, nepochs=3, alpha=0.15, beta=0.01, seed=0, precision="fp32")

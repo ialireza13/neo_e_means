@@ -53,7 +53,7 @@ def make_neo_blobs(n, d, k, alpha=0.1, beta=0.005, center_scale=None, sigma=1.0,
     X_in = centers[labels] + sigma * rng.standard_normal((n_in, d))
     X_in = X_in.astype(np.float32)
     # ground truth: closest center first, then alpha*n smallest remaining pairs
-    from .neo_emeans import exact_global_select
+    from .neo_e_means import exact_global_select
     c32 = centers.astype(np.float32)
     dist, idx = topm_search(X_in, c32, min(k, 8))
     U_in, _ = exact_global_select(dist, idx, k, int(round(alpha * n)), 0,

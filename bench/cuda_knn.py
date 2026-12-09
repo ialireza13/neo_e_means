@@ -2,7 +2,7 @@
 import os, sys, time
 os.environ["NEO_EMEANS_NO_FAISS"] = "1"
 import torch
-from neo_emeans import torch_backend as tb
+from neo_e_means import torch_backend as tb
 dev = "cuda"
 def T(f, r=20):
     f(); torch.cuda.synchronize(); t = time.perf_counter()

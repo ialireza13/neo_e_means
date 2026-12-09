@@ -1,6 +1,6 @@
 import cProfile, pstats, sys, time
 import numpy as np
-from neo_emeans import NeoEmeans, make_neo_blobs
+from neo_e_means import NeoEmeans, make_neo_blobs
 from faiss.contrib.e_means import NumpyEmeans
 
 n, d, k = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])

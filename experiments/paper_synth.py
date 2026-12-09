@@ -19,7 +19,7 @@ from sklearn.cluster import KMeans
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from neo_emeans import (PAPER_SYNTH, NeoEmeans, average_f1, estimate_alpha_beta,  # noqa: E402
+from neo_e_means import (PAPER_SYNTH, NeoEmeans, average_f1, estimate_alpha_beta,  # noqa: E402
                         labels_to_csr, make_neo_blobs, neo_assign, neo_kmeans, neo_objective,
                         outlier_scores)
 

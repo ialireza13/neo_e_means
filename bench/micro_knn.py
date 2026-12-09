@@ -26,7 +26,7 @@ def t(f, r=5):
 print("B=%d k=%d d=%d  (%.2f GFLOP per batch)" % (B, k, d, 2 * B * k * d / 1e9))
 if not os.environ.get("TORCH"):
     import faiss
-    from neo_emeans._assign import _topm_numpy
+    from neo_e_means._assign import _topm_numpy
     print("faiss threads", faiss.omp_get_max_threads())
     for m in (1, 2, 5, 8, 16):
         print("faiss.knn m=%-2d       %7.1f ms" % (m, t(lambda: faiss.knn(x, c, m))))

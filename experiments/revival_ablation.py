@@ -4,7 +4,7 @@ import numpy as np
 from sklearn.cluster import KMeans
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "experiments"))
-from neo_emeans import NeoEmeans, average_f1, make_neo_blobs, neo_kmeans, neo_objective
+from neo_e_means import NeoEmeans, average_f1, make_neo_blobs, neo_kmeans, neo_objective
 import real_data as RD
 
 VARIANTS = {"neo-cost": dict(revival="cost", removal_cost="neo"),

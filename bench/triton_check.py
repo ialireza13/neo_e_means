@@ -1,8 +1,8 @@
 import os, time
 os.environ["NEO_EMEANS_NO_FAISS"] = "1"
 import torch
-from neo_emeans.triton_topm import topm_triton
-from neo_emeans import torch_backend as tb
+from neo_e_means.triton_topm import topm_triton
+from neo_e_means import torch_backend as tb
 def T(f, r=10):
     f(); torch.cuda.synchronize(); t = time.perf_counter()
     for _ in range(r): f()

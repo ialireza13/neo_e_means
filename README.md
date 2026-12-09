@@ -1,4 +1,4 @@
-# neo-emeans
+# neo-e-means
 
 **NEO-e-means**: non-exhaustive, overlapping k-means
 ([NEO-K-Means](https://doi.org/10.1137/1.9781611974010.105), Whang, Dhillon & Gleich, SDM 2015)
@@ -13,7 +13,7 @@ outliers.
 # before
 from faiss.contrib.e_means import NumpyEmeans
 # after
-from neo_emeans import NumpyEmeans
+from neo_e_means import NumpyEmeans
 
 em = NumpyEmeans(d, k, nepochs=3, alpha=0.1, beta=0.01)   # 10% extra memberships, <=1% outliers
 centroids, labels = em.train(x)       # labels: nearest assigned centroid, -1 = outlier
@@ -26,21 +26,20 @@ U_new = em.assign_neo(x_new)          # exact NEO memberships of new data
 ## Install
 
 ```bash
-# from GitHub (pick the extras you need)
-pip install "neo-emeans @ git+https://github.com/ialireza13/neo_e_means"            # NumPy/SciPy only
-pip install "neo-emeans[faiss] @ git+https://github.com/ialireza13/neo_e_means"     # + faiss-cpu: fast multithreaded CPU (recommended)
-pip install "neo-emeans[torch] @ git+https://github.com/ialireza13/neo_e_means"     # + torch: CUDA (fused Triton kernel) and Apple MPS
+pip install neo-e-means                 # NumPy/SciPy only (pure NumPy kernels)
+pip install "neo-e-means[faiss]"        # + faiss-cpu: fast multithreaded CPU kernels (recommended)
+pip install "neo-e-means[torch]"        # + torch: CUDA (fused Triton kernel) and Apple MPS
 ```
 
-Or download the wheel from the [Releases](https://github.com/ialireza13/neo_e_means/releases)
-page and `pip install neo_emeans-0.1.0-py3-none-any.whl` (add `faiss-cpu` and/or `torch`
-yourself). Requires Python ≥ 3.10.
+The import name is `neo_e_means`. Requires Python ≥ 3.10. You can also install the latest code
+from GitHub with `pip install "neo-e-means[faiss] @ git+https://github.com/ialireza13/neo_e_means"`,
+or get the wheel from the [Releases](https://github.com/ialireza13/neo_e_means/releases) page.
 
 ## GPU
 
 ```python
 import torch
-from neo_emeans import Emeans
+from neo_e_means import Emeans
 xg = torch.from_numpy(x).cuda()                 # or .to("mps") on Apple silicon
 em = Emeans(d, k, nepochs=3, alpha=0.1, beta=0.01, precision="tf32")  # "fp32" for exact distances
 centroids, labels = em.train(xg)                # tensors on the input's device
@@ -52,7 +51,7 @@ centroids, labels = em.train(xg)                # tensors on the input's device
   in TF32.
 - **Apple MPS:** chunked GEMM with an exact two-stage top-m.
 - On macOS, faiss and torch each ship their own libomp. In a torch process set
-  `NEO_EMEANS_NO_FAISS=1` before importing `neo_emeans`. On Linux both work together.
+  `NEO_EMEANS_NO_FAISS=1` before importing `neo_e_means`. On Linux both work together.
 
 ## What it does
 
@@ -79,8 +78,8 @@ Per mini-batch (batch size and step from the e-means scaling laws, cosine-anneal
 
 Options beyond the e-means arguments: `alpha`, `beta`, `m`, `assign_mode`, `removal_cost`,
 `refine_iters` (extra exact full-batch NEO-K-Means steps), `precision`, `device`. The lower-level
-classes `neo_emeans.NeoEmeans` (NumPy) and `neo_emeans.torch_backend.NeoEmeansTorch` expose
-everything. `neo_emeans.neo_kmeans` is a vectorized full-batch NEO-K-Means.
+classes `neo_e_means.NeoEmeans` (NumPy) and `neo_e_means.torch_backend.NeoEmeansTorch` expose
+everything. `neo_e_means.neo_kmeans` is a vectorized full-batch NEO-K-Means.
 
 **Not supported (vs faiss e-means):** the caller-driven `begin/accumulate/update/finalize`
 loop, `spherical=True`, quantizers, and the distributed and sharded classes.
@@ -114,8 +113,8 @@ iterations of full-batch NEO-K-Means):
 On the paper's real datasets it matches NEO-K-Means and the published F1 (yeast 0.373 vs
 0.366, music 0.554 vs 0.550 with the paper's α heuristic).
 
-See [RESULTS.md](RESULTS.md) (A100 scaling 10⁴→10⁸, paper datasets, ablations) and
-[NOTES.md](NOTES.md) (design decisions, review of the original idea, open questions).
+See [RESULTS.md](https://github.com/ialireza13/neo_e_means/blob/main/RESULTS.md) (A100 scaling 10⁴→10⁸, paper datasets, ablations) and
+[NOTES.md](https://github.com/ialireza13/neo_e_means/blob/main/NOTES.md) (design decisions, review of the original idea, open questions).
 
 ## Reproduce the experiments
 

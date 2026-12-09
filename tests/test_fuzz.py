@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from neo_emeans import NeoEmeans, NumpyEmeans, neo_objective
+from neo_e_means import NeoEmeans, NumpyEmeans, neo_objective
 
 
 def _cases(n_cases, seed=0):

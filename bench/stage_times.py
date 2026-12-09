@@ -1,8 +1,8 @@
 """Per-stage timing of one NEO-e-means epoch's batch operations (faiss path)."""
 import sys, time
 import numpy as np
-from neo_emeans import make_neo_blobs, neo_select, topm_search
-from neo_emeans.neo_emeans import _cluster_sums, _removal_stats
+from neo_e_means import make_neo_blobs, neo_select, topm_search
+from neo_e_means.neo_e_means import _cluster_sums, _removal_stats
 n, d, k, m = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
 B = int(sys.argv[5]) if len(sys.argv) > 5 else 32768
 X, _, _, _ = make_neo_blobs(n, d, k, alpha=0.1, beta=0.01, seed=0)

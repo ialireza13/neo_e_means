@@ -1,7 +1,7 @@
 import os, sys, time
 os.environ["NEO_EMEANS_NO_FAISS"] = "1"
 import numpy as np, torch
-from neo_emeans.torch_backend import _topm, _neo_select_t
+from neo_e_means.torch_backend import _topm, _neo_select_t
 dev = torch.device(sys.argv[1] if len(sys.argv) > 1 else "mps")
 S = torch.mps.synchronize if dev.type == "mps" else (lambda: None)
 n, d, k, m, B = 1000000, 64, 1024, 5, 65536

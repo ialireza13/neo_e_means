@@ -3,9 +3,9 @@ import pytest
 import scipy.io as sio
 import scipy.sparse as sp
 
-from neo_emeans import _assign, _recipe
-from neo_emeans import neo_emeans as ne_mod
-from neo_emeans import (NeoEmeans, average_f1, estimate_alpha_beta, make_neo_blobs,
+from neo_e_means import _assign, _recipe
+from neo_e_means import neo_e_means as ne_mod
+from neo_e_means import (NeoEmeans, average_f1, estimate_alpha_beta, make_neo_blobs,
                         neo_assign_greedy, neo_kmeans, neo_objective, neo_select,
                         outlier_scores, threshold_select, topm_search)
 
@@ -172,7 +172,7 @@ def test_reduces_to_e_means_with_cost_revival():
 
 
 @pytest.mark.parametrize("mode", ["batch", "threshold"])
-def test_neo_emeans_constraints_and_quality(mode):
+def test_neo_e_means_constraints_and_quality(mode):
     X, Ut, _, isout = make_neo_blobs(20000, 8, 10, alpha=0.15, beta=0.01, seed=7)
     runs = []  # best of 3 seeds by objective, as the paper picks best of 5
     for seed in range(3):
@@ -209,8 +209,8 @@ def test_assign_new_data_budgets():
 
 def test_exact_global_select_ragged_widening_is_exact():
     """Start from m=2 so many rows saturate; the widened result must equal m=k."""
-    from neo_emeans.neo_emeans import exact_global_select
-    from neo_emeans import memberships_to_csr
+    from neo_e_means.neo_e_means import exact_global_select
+    from neo_e_means import memberships_to_csr
     rng = np.random.default_rng(5)
     x = rng.standard_normal((4000, 6)).astype("f4")
     c = (0.3 * rng.standard_normal((50, 6))).astype("f4")  # crowded centroids

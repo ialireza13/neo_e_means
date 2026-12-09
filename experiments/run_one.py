@@ -24,9 +24,9 @@ if _m.endswith("-numpy"):  # minimal install: pure NumPy/BLAS kernels, no faiss
 
 import numpy as np  # noqa: E402
 
-from neo_emeans import (NeoEmeans, average_f1, neo_assign, outlier_scores,  # noqa: E402
+from neo_e_means import (NeoEmeans, average_f1, neo_assign, outlier_scores,  # noqa: E402
                         overlap_stats)
-from neo_emeans._recipe import resolve_recipe  # noqa: E402
+from neo_e_means._recipe import resolve_recipe  # noqa: E402
 
 CACHE = os.path.join(os.path.dirname(__file__), "..", "data_cache")
 
@@ -55,7 +55,7 @@ def main():
     T = c.get("T", 3)
     init = X[np.random.RandomState(seed).permutation(n)[:k]]
     B, a0 = resolve_recipe(n, k, d, T)
-    from neo_emeans._assign import faiss as _faiss
+    from neo_e_means._assign import faiss as _faiss
     ev = (dict(backend="faiss") if _faiss is not None else
           dict(backend="numpy") if not TORCH else dict(backend="torch", device=DEV))
     own_U = None
@@ -64,7 +64,7 @@ def main():
         import faiss as _f
         _f.omp_set_num_threads(int(c["threads"]))
     if TORCH and c["method"].startswith("neoem"):  # untimed warm-up: kernels compile on first use
-        from neo_emeans.torch_backend import NeoEmeansTorch
+        from neo_e_means.torch_backend import NeoEmeansTorch
         NeoEmeansTorch(d, k, a, b, nepochs=1, seed=seed, device=DEV,
                        precision=prec).train(X[:min(n, max(50000, 4 * k))])
     t0 = time.perf_counter()
@@ -93,7 +93,7 @@ def main():
         em = NumpyEmeans(d, k, nepochs=T, seed=seed, batch_size=B, alpha0=a0)
         C, _ = em.train(X, init_centroids=init)
     elif meth == "neokm":
-        from neo_emeans import neo_kmeans
+        from neo_e_means import neo_kmeans
         C, own_U, hist = neo_kmeans(X, k, a, b, init_centroids=init, max_iter=c.get("iters", 25))
         extra["iters_run"] = len(hist)
     elif meth.startswith("neoem"):
@@ -101,7 +101,7 @@ def main():
         kw = dict(nepochs=T, seed=seed, assign_mode=mode, batch_size=c.get("batch_size"),
                   alpha0=c.get("alpha0"), finalize=c.get("finalize", True))
         if TORCH:
-            from neo_emeans.torch_backend import NeoEmeansTorch
+            from neo_e_means.torch_backend import NeoEmeansTorch
             em = NeoEmeansTorch(d, k, a, b, device=DEV, precision=prec, **kw)
         else:
             em = NeoEmeans(d, k, a, b, **kw)

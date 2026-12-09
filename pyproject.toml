@@ -3,9 +3,9 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "neo-emeans"
+name = "neo-e-means"
 version = "0.1.0"
-description = "NEO-e-means: non-exhaustive, overlapping k-means (NEO-K-Means) trained with e-means mini-batch EMA updates; drop-in replacement for faiss e-means"
+description = "NEO-e-means: NEO-K-Means (non-exhaustive, overlapping k-means with outlier detection) trained with the e-means mini-batch EMA recipe; drop-in replacement for faiss e-means"
 readme = "README.md"
 license = "MIT"
 authors = [{name = "Alireza Hashemi"}]
@@ -33,7 +33,7 @@ all = ["faiss-cpu>=1.16", "torch>=2.2"]
 dev = ["pytest", "scikit-learn", "matplotlib", "pandas", "faiss-cpu>=1.16", "build", "twine"]
 
 [tool.setuptools]
-packages = ["neo_emeans"]
+packages = ["neo_e_means"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

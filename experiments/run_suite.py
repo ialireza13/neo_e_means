@@ -16,7 +16,7 @@ sys.path.insert(0, ROOT)
 
 def ensure_data(n, d, k, alpha, beta, data_seed=0, n_test=20000, nn_dist=4.0, center_scale=None):
     import numpy as np
-    from neo_emeans import make_neo_blobs
+    from neo_e_means import make_neo_blobs
     sys.path.insert(0, HERE)
     os.makedirs(os.path.join(ROOT, "data_cache"), exist_ok=True)
     c = dict(n=n, d=d, k=k, alpha=alpha, beta=beta, data_seed=data_seed, nn_dist=nn_dist,

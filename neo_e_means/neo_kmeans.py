@@ -55,7 +55,7 @@ def neo_assign(x, centroids, alpha, beta, m=None, backend="auto", return_info=Fa
 
     With m < k, saturated rows are widened until the selection is exact.
     """
-    from .neo_emeans import exact_global_select, default_m
+    from .neo_e_means import exact_global_select, default_m
     n, k = x.shape[0], centroids.shape[0]
     m = default_m(k, alpha, beta) if m is None else min(m, k)
     search = lambda q, mm: topm_search(q, centroids, mm, backend=backend, device=device)
@@ -114,7 +114,7 @@ def neo_kmeans(x, k, alpha, beta, init_centroids=None, init_labels=None, max_ite
     """
     x = np.ascontiguousarray(x, dtype=np.float32)
     n = x.shape[0]
-    from .neo_emeans import default_m, exact_global_select
+    from .neo_e_means import default_m, exact_global_select
     # A small candidate width is exact too: saturated rows are re-searched wider.
     m = default_m(k, alpha, beta) if m is None else min(m, k)
     if init_labels is not None:
