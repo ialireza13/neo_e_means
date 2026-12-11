@@ -276,7 +276,7 @@ class NeoEmeansTorch(NeoEmeans):
         mask = dist <= t2
         p1 = dist[:, 0] <= t1
         mask[:, 0] |= p1
-        lr = self.threshold_lr
+        lr = self._threshold_step()
         if self.beta > 0:
             rate1 = (~p1).float().mean()
             z = (rate1 - self.beta) / math.sqrt(self.beta * (1 - self.beta) / B)
@@ -329,6 +329,7 @@ class NeoEmeansTorch(NeoEmeans):
             bR = torch.zeros_like(Rc)
             axis_scale = 1.0
         self._lt1 = self._lt2 = None
+        self._thr_step = 0
         self.n_splits = 0
         self.history = []
         last_dist = last_idx = None
@@ -483,6 +484,8 @@ class NeoEmeansTorch(NeoEmeans):
                 np.asarray(x_t.cpu()), k, self.alpha, self.beta, init_centroids=self.centroids,
                 max_iter=self.refine_iters, m=m, backend="torch")
         _sync(dev)
+        if self.overlap == "auto" and self.U is not None:
+            self._apply_overlap(np.asarray(x_t.detach().float().cpu()))
         self.m_used = m
         self.train_time = time.perf_counter() - t0
         return self.centroids, self.U
@@ -491,6 +494,8 @@ class NeoEmeansTorch(NeoEmeans):
         from .neo_kmeans import neo_assign
         if hasattr(x, "detach"):
             x = x.detach().float().cpu().numpy()
+        if self.overlap == "auto" and self.overlap_info is not None:
+            return self._assign_auto(x, alpha, beta, "auto")
         return neo_assign(np.asarray(x, dtype=np.float32), self.centroids,
                           self.alpha if alpha is None else alpha,
                           self.beta if beta is None else beta, m=self.m, backend="torch",

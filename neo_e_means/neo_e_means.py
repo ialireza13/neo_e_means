@@ -19,6 +19,12 @@ Two ways to enforce the NEO budgets inside a batch (``assign_mode``):
   phase-1 rejection rate converges to beta and the phase-2 pair rate to
   alpha+beta. Each candidate is then assigned by an O(1) comparison, with no
   sort and no dependence on order statistics of a small batch.
+  ``threshold_lr`` is a constant step (default 0.05) or "rm" for the decreasing
+  Robbins-Monro step 1/(t+20)^0.7. The update standardizes the rate error, so
+  its gain grows like sqrt(B): with a constant step it is unstable for
+  realistic batch sizes and settles into a 2-cycle of +-5*lr/2 in log t2,
+  which biases the training-time phase-2 rate (finalization keeps the returned
+  budgets exact). "rm" converges.
 
 Finalization (``finalize=True``): the last epoch records each row's m candidate
 distances (no extra distance computation), then one exact *global* NEO
@@ -44,8 +50,12 @@ from ._assign import faiss, neo_select, stochastic_round, threshold_select, topm
 from .neo_kmeans import cluster_means
 
 __all__ = ["NeoEmeans", "default_m", "exact_global_select", "choose_cost_splits",
-           "choose_mass_splits", "split_offsets"]
+           "choose_mass_splits", "split_offsets", "overlap_adjust", "weighted_means",
+           "split_primary"]
 
+
+# threshold_lr="rm": eta_t = 1 / (t + RM_T0) ** RM_POWER (sum eta = inf, sum eta^2 < inf)
+RM_T0, RM_POWER = 20, 0.7
 
 # removal_cost="auto": overlap-aware removal cost from this alpha on (see NeoEmeans)
 AUTO_NEO_COST_MIN_ALPHA = 0.5
@@ -97,6 +107,8 @@ def _select_pieces(n, pieces, n_alpha, n_beta, t2_hint=None):
         sel = _smallest(pool, n2, t2_hint)
         if sel.size:
             t2 = float(pool[sel].max())
+        if sel.size < n2:  # budget not filled from these candidates: any unseen pair is needed
+            t2 = np.inf
         offsets = np.cumsum([0] + [r.size for r in rems])
         for p in range(len(pieces)):
             part = sel[(sel >= offsets[p]) & (sel < offsets[p + 1])] - offsets[p]
@@ -104,7 +116,7 @@ def _select_pieces(n, pieces, n_alpha, n_beta, t2_hint=None):
     return masks, owner, t2
 
 
-def exact_global_select(dist, idx, k, n_alpha, n_beta, search_rows):
+def exact_global_select(dist, idx, k, n_alpha, n_beta, search_rows, adjust=None):
     """Global NEO selection on stored candidates, made exact by widening.
 
     A row whose m candidates are all selected may be missing a pair (its
@@ -115,10 +127,19 @@ def exact_global_select(dist, idx, k, n_alpha, n_beta, search_rows):
     Memory grows with the number of saturated rows only. Without saturation
     the result equals Algorithm 1 over all n*k pairs.
 
+    ``adjust(dist, idx)`` (optional) maps raw candidate distances to selection
+    costs >= raw (excluded pairs: inf), e.g. the overlap exclusion of
+    ``NeoEmeans``. A row is then re-searched when every finite candidate is
+    selected and its raw m-th distance is below the phase-2 cut-off, since a
+    further candidate costs at least its raw distance.
+
     Returns (U, info): U is the (n, k) boolean CSR membership matrix in the
     row order of ``dist``.
     """
     n = dist.shape[0]
+    raw_last = [dist[:, -1]]
+    if adjust is not None:
+        dist = adjust(dist, idx)
     pieces = [(np.arange(n), dist, idx)]
     widened = 0
     t2 = None
@@ -128,7 +149,12 @@ def exact_global_select(dist, idx, k, n_alpha, n_beta, search_rows):
         for p, (rows, d_, _) in enumerate(pieces):
             if d_.shape[1] >= k:
                 continue
-            s_ = masks[p].all(axis=1) & (owner[rows] == p)
+            if adjust is None:
+                full = masks[p].all(axis=1)
+            else:  # excluded pairs are inf; an unseen candidate costs >= its raw distance
+                full = ((masks[p] | ~np.isfinite(d_)).all(axis=1)
+                        & (raw_last[p] <= (t2 if t2 is not None else np.inf)))
+            s_ = full & (owner[rows] == p)
             if s_.any():
                 sat_rows.append(rows[s_])
                 widths.append(min(k, 2 * d_.shape[1]))
@@ -136,7 +162,11 @@ def exact_global_select(dist, idx, k, n_alpha, n_beta, search_rows):
             break
         for rows_, w in zip(sat_rows, widths):
             d_new, i_new = search_rows(rows_, w)
-            pieces.append((rows_, d_new.astype(np.float32, copy=False), i_new))
+            d_new = d_new.astype(np.float32, copy=False)
+            raw_last.append(d_new[:, -1])
+            if adjust is not None:
+                d_new = adjust(d_new, i_new)
+            pieces.append((rows_, d_new, i_new))
             widened += len(rows_)
     rr, cc = [], []
     for p, (rows, _, ids) in enumerate(pieces):
@@ -148,6 +178,97 @@ def exact_global_select(dist, idx, k, n_alpha, n_beta, search_rows):
     info = dict(t2=t2, saturated=0, widened_rows=widened, phase2=int(rr.size - (n - n_beta)),
                 max_width=max(p[1].shape[1] for p in pieces), pieces=len(pieces))
     return U, info
+
+
+def split_primary(x, centroids, U):
+    """Split memberships into primary (nearest assigned centroid) and secondary."""
+    coo = sp.coo_matrix(U)
+    order = np.lexsort((coo.col, coo.row))
+    r, c = coo.row[order], coo.col[order]
+    dd = np.empty(r.size, dtype=np.float64)
+    for b in range(0, r.size, 1 << 20):
+        diff = x[r[b:b + (1 << 20)]] - centroids[c[b:b + (1 << 20)]]
+        dd[b:b + (1 << 20)] = np.einsum("ij,ij->i", diff, diff)
+    o = np.lexsort((dd, r))  # per row, nearest first
+    r, c = r[o], c[o]
+    first = np.ones(r.size, dtype=bool)
+    first[1:] = r[1:] != r[:-1]
+    shape = U.shape
+    P = sp.csr_matrix((np.ones(first.sum(), np.float32), (r[first], c[first])), shape=shape)
+    S = sp.csr_matrix((np.ones((~first).sum(), np.float32), (r[~first], c[~first])), shape=shape)
+    return P, S
+
+
+def likelihood_weight(d_sec, d_prim, s2):
+    """Gaussian likelihood ratio p(x | secondary) / p(x | primary), in [0, 1]."""
+    with np.errstate(over="ignore", invalid="ignore"):
+        w = np.exp(-np.maximum(d_sec - d_prim, 0) / np.maximum(2 * s2, 1e-30))
+    return np.nan_to_num(w, nan=0.0).astype(np.float32)
+
+
+def weighted_means(x, centroids, U, secondary_weight, previous=None, spread2=None):
+    """Cluster means with weighted secondary memberships.
+
+    ``secondary_weight`` is a number in [0, 1], or "likelihood": each secondary
+    membership (i, j) then weighs exp(-(d_ij - d_ip) / (2 s^2)) with p the
+    row's primary centroid and s^2 = (s_j^2 + s_p^2) / 2 from ``spread2``.
+    """
+    if secondary_weight == 1.0:
+        return cluster_means(x, U, previous=previous)
+    P, S = split_primary(x, centroids, U)
+    if secondary_weight == "likelihood":
+        Sc = S.tocoo()
+        # rows with a secondary always have a primary: P has one entry per such row
+        prow = np.repeat(np.arange(P.shape[0]), np.diff(P.indptr))
+        pcol = np.full(P.shape[0], -1, dtype=np.int64)
+        pcol[prow] = P.indices
+        prim = pcol[Sc.row]
+        dsec = np.einsum("ij,ij->i", x[Sc.row] - centroids[Sc.col], x[Sc.row] - centroids[Sc.col])
+        dpri = np.einsum("ij,ij->i", x[Sc.row] - centroids[prim], x[Sc.row] - centroids[prim])
+        s2 = 0.5 * (spread2[Sc.col] + spread2[prim])
+        S = sp.csr_matrix((likelihood_weight(dsec, dpri, s2), (Sc.row, Sc.col)), shape=S.shape)
+        W = P + S
+    else:
+        W = P + np.float32(secondary_weight) * S
+    counts = np.asarray(W.sum(axis=0)).ravel()
+    means = np.asarray(W.T @ x, dtype=np.float64) / np.maximum(counts, 1e-30)[:, None]
+    if previous is not None:
+        empty = counts <= 0
+        means[empty] = previous[empty]
+    return means.astype(np.float32), counts
+
+
+def overlap_adjust(dist, idx, centroids, spread2, mode, strength=1.0, chunk=16384):
+    """Selection costs for secondary candidates (columns >= 1) of each row.
+
+    gap_jp = |c_j - c_p| between candidate j and the row's nearest centroid p,
+    s^2 = (s_j^2 + s_p^2) / 2 the per-dimension within-cluster variance.
+    "bimodal": exclude (inf) when gap < 2 s. An equal mixture of two
+    Gaussians with standard deviation s is bimodal iff their means are more
+    than 2 s apart, so overlap is only allowed between distinct clusters.
+    "penalty": add strength * d * s^2 * exp(-gap^2 / (8 s^2)) instead (a soft
+    version of the same rule, on the scale of a typical squared distance).
+    """
+    n, m = dist.shape
+    out = np.array(dist, dtype=np.float32, copy=True)
+    if m < 2:
+        return out
+    cn = np.einsum("ij,ij->i", centroids, centroids)
+    d = centroids.shape[1]
+    for b in range(0, n, chunk):
+        p = idx[b:b + chunk, 0]
+        q = idx[b:b + chunk, 1:]
+        dot = np.einsum("bmd,bd->bm", centroids[q], centroids[p])
+        gap2 = np.maximum(cn[q] + cn[p][:, None] - 2 * dot, 0)
+        s2 = 0.5 * (spread2[q] + spread2[p][:, None])
+        blk = out[b:b + chunk, 1:]
+        if mode == "bimodal":
+            blk[gap2 < 4 * s2] = np.inf
+        else:
+            with np.errstate(divide="ignore", invalid="ignore"):
+                pen = strength * d * s2 * np.exp(-gap2 / np.maximum(8 * s2, 1e-30))
+            blk += np.nan_to_num(pen, nan=0.0).astype(np.float32)
+    return out
 
 
 def _check_input(x, d, k):
@@ -231,6 +352,57 @@ def neo_removal_gain(dist, mask):
     return np.where(ok, np.maximum(gain, 0), 0).astype(np.float32)
 
 
+def likelihood_removal_gain(dist, idx, mask, s2):
+    """Removal cost of every selected pair under the likelihood-weighted objective.
+
+    The objective of ``secondary_weight="likelihood"`` charges a membership (i, j)
+    w_ij * d_ij, with w = 1 for the row's primary (column 0) and the Gaussian
+    likelihood ratio for secondaries. The freed budget unit is priced at the
+    weighted cost of the marginal pair (the selected secondary with the largest
+    distance): price = w_tau * tau. Removing centroid j changes the objective by
+      secondary (i, j):          price - w_ij d_ij
+      primary, row keeps l:      price - d_ij + (1 - w_il) d_il   (l is promoted)
+      primary, only membership:  d_next - d_ij                    (e-means d2 - d1)
+    Not clipped: a negative cost (e.g. a near-duplicate centroid, whose shared
+    memberships have w ~ 1) means removing j lowers the objective. This
+    interpolates between "primary" (price 0, separated clusters: w_tau ~ 0) and
+    "neo" (price tau, heavy overlap: w_tau ~ 1).
+    Returns a (B, m) float32 matrix, zero for unselected pairs.
+    """
+    B, m = dist.shape
+    w = np.ones((B, m), dtype=np.float32)
+    if m > 1:
+        w[:, 1:] = likelihood_weight(dist[:, 1:], dist[:, :1],
+                                     0.5 * (s2[idx[:, 1:]] + s2[idx[:, :1]]))
+    sec = mask.copy()
+    sec[:, 0] = False
+    if sec.any():
+        r, c = np.nonzero(sec)
+        t = np.argmax(np.where(np.isfinite(dist[r, c]), dist[r, c], -np.inf))
+        price = float(w[r[t], c[t]]) * float(dist[r[t], c[t]])
+    else:
+        price = np.inf
+    deg = mask.sum(axis=1)
+    gain = np.zeros((B, m), dtype=np.float64)
+    with np.errstate(invalid="ignore", over="ignore"):
+        gain[sec] = price - (w * dist)[sec]
+        rows = np.arange(B)
+        prim = mask[:, 0]
+        multi = prim & (deg >= 2)
+        if multi.any():
+            l = sec.argmax(axis=1)  # nearest selected secondary (columns are sorted)
+            dl, wl = dist[rows, l], w[rows, l]
+            gain[multi, 0] = (price - dist[multi, 0] + (1 - wl[multi]) * dl[multi])
+        single = prim & (deg == 1)
+        if single.any():
+            unsel = ~mask
+            first = unsel.argmax(axis=1)
+            d_next = np.where(unsel.any(axis=1), dist[rows, first], np.inf)
+            gain[single, 0] = d_next[single] - dist[single, 0]
+    gain[~(mask & np.isfinite(gain))] = 0
+    return gain.astype(np.float32)
+
+
 def _update_axes(touched, weight, batch, stats, axes):
     d = axes.shape[1]
     if faiss is not None:
@@ -309,6 +481,9 @@ class NeoEmeans:
     adaptive_m : double m after an epoch whose batches saturated more than
         ``saturation_tol`` of their rows (all m candidates selected).
     assign_mode : "batch" or "threshold" (see module docstring).
+    threshold_lr : step of the threshold-mode cut-off updates: a constant
+        (default 0.05, the released behaviour) or "rm" for the decreasing
+        Robbins-Monro step 1/(t+20)^0.7, which converges (research option).
     revival : "cost" (e-means default), "mass", or None.
     removal_cost : "auto" (default), "neo" (overlap-aware, see
         ``neo_removal_gain``) or "primary" (e-means' d2 - d1 on primary
@@ -317,7 +492,26 @@ class NeoEmeans:
         accounting makes duplicate centroids look expensive to remove (their
         shared memberships are cheap) and revival stalls (F1 0.91 vs 0.96 at
         n=1e6, k=256, alpha=0.1); at high overlap the primary-only cost churns
-        clusters (F1 0.340 vs 0.357 on yeast, alpha=3.2).
+        clusters (F1 0.340 vs 0.357 on yeast, alpha=3.2). "likelihood" prices
+        memberships with the weights of ``secondary_weight="likelihood"`` (see
+        ``likelihood_removal_gain``); research option.
+    secondary_weight : weight of secondary memberships (all but a row's nearest
+        assigned centroid) in the centroid updates and final means. 1 is
+        NEO-K-Means; 0 learns centroids from primary memberships only while
+        the NEO selection (and its exact budgets) is unchanged. None (default)
+        means 1, or 0 with ``overlap="auto"``.
+    overlap : "budget" (default) makes exactly round(alpha * n) extra
+        memberships, as NEO-K-Means. "auto" (experimental) decides each row's
+        extra memberships from the data after training, with alpha as a
+        ceiling, so separated clusters get no forced overlap and no duplicate
+        ("ghost") clusters. It suits separated or lightly overlapping data; with
+        heavy overlap it tends to assign fewer memberships than the truth. See
+        ``neo_e_means._overlap`` and ``ghost_pairs``.
+    overlap_exclusion : None, "bimodal" or "penalty" (see ``overlap_adjust``):
+        restrict secondary memberships to centroids that are distinct from the
+        row's primary centroid (more than 2 s apart, s the per-dimension
+        within-cluster spread), hard or as a soft penalty.
+    exclusion_strength : penalty scale for overlap_exclusion="penalty".
     finalize : exact global NEO assignment on last-epoch candidates + means.
     refine_iters : extra full-batch NEO-K-Means iterations after training.
     backend : "auto" (= "numpy"), "numpy" or "faiss" for the CPU top-m search.
@@ -328,8 +522,14 @@ class NeoEmeans:
                  revival="cost", unused_threshold=R.UNUSED_THRESHOLD,
                  revive_last_epoch=False, finalize=True, refine_iters=0,
                  threshold_lr=0.05, adaptive_m=False, saturation_tol=0.01,
-                 removal_cost="auto",
-                 backend="auto", seed=1234, verbose=False):
+                 removal_cost="auto", secondary_weight=None, overlap_exclusion=None,
+                 exclusion_strength=1.0,
+                 backend="auto", seed=1234, verbose=False, overlap="budget"):
+        if overlap not in ("budget", "auto"):
+            raise ValueError("overlap must be 'budget' or 'auto'")
+        self.overlap = overlap
+        if secondary_weight is None:
+            secondary_weight = 0.0 if overlap == "auto" else 1.0
         if assign_mode not in ("batch", "threshold"):
             raise ValueError("assign_mode must be 'batch' or 'threshold'")
         if revival not in ("cost", "mass", None):
@@ -347,20 +547,43 @@ class NeoEmeans:
             raise ValueError("cost-based revival needs m >= 2")
         self.unused_threshold = unused_threshold
         self.revive_last_epoch = revive_last_epoch
-        if removal_cost not in ("auto", "neo", "primary"):
-            raise ValueError("removal_cost must be 'auto', 'neo' or 'primary'")
+        if removal_cost not in ("auto", "neo", "primary", "likelihood"):
+            raise ValueError("removal_cost must be 'auto', 'neo', 'primary' or 'likelihood'")
         if removal_cost == "auto":
             removal_cost = "neo" if self.alpha >= AUTO_NEO_COST_MIN_ALPHA else "primary"
         self.removal_cost = removal_cost
+        if secondary_weight != "likelihood" and not 0.0 <= float(secondary_weight) <= 1.0:
+            raise ValueError("secondary_weight must be in [0, 1] or 'likelihood'")
+        if overlap_exclusion not in (None, "bimodal", "penalty"):
+            raise ValueError("overlap_exclusion must be None, 'bimodal' or 'penalty'")
+        self.secondary_weight = (secondary_weight if secondary_weight == "likelihood"
+                                 else float(secondary_weight))
+        self.overlap_exclusion = overlap_exclusion
+        self.exclusion_strength = float(exclusion_strength)
         self.finalize = finalize
         self.refine_iters = int(refine_iters)
-        self.threshold_lr = float(threshold_lr)
+        if threshold_lr != "rm":
+            threshold_lr = float(threshold_lr)
+        self.threshold_lr = threshold_lr
         self.adaptive_m, self.saturation_tol = bool(adaptive_m), float(saturation_tol)
         self.backend = backend
         self.seed = int(seed)
         self.verbose = verbose
         self.centroids = self.U = None
         self.n_splits = 0
+        self.overlap_info = None
+
+    def _apply_overlap(self, x):
+        """overlap="auto": replace the budgeted memberships by data-decided ones."""
+        if self.overlap != "auto" or self.U is None:
+            return
+        from ._overlap import auto_overlap
+        keep = np.diff(self.U.indptr) > 0          # keep NEO's beta n outliers
+        backend = self.backend if self.backend in ("numpy", "faiss") else "auto"
+        self.U, eps, logv = auto_overlap(x, self.centroids, keep, self.alpha, backend=backend)
+        self._auto_logv = logv
+        n = x.shape[0]
+        self.overlap_info = dict(eps=eps, extra_per_row=(self.U.nnz - int(keep.sum())) / n)
 
     # -- assignment ---------------------------------------------------------
 
@@ -394,7 +617,7 @@ class NeoEmeans:
         t1 = math.exp(self._log_t1) if np.isfinite(self._log_t1) else math.inf
         t2 = math.exp(self._log_t2) if np.isfinite(self._log_t2) else -math.inf
         mask = threshold_select(dist, t1, t2)
-        lr = self.threshold_lr
+        lr = self._threshold_step()
         if self.beta > 0:
             rate1 = float(np.mean(dist[:, 0] > t1))
             z = (rate1 - self.beta) / math.sqrt(self.beta * (1 - self.beta) / B)
@@ -408,6 +631,24 @@ class NeoEmeans:
                 self._log_t2 = math.log(max(float(dist[:, 0].max()), 1e-30))
             self._log_t2 -= lr * float(np.clip(z, -5, 5))
         return mask, int(mask.all(axis=1).sum())
+
+    def _threshold_step(self):
+        """Step of the threshold update: constant, or Robbins-Monro 1/(t+20)^0.7."""
+        self._thr_step = getattr(self, "_thr_step", 0) + 1
+        if self.threshold_lr == "rm":
+            return 1.0 / (self._thr_step + RM_T0) ** RM_POWER
+        return self.threshold_lr
+
+    def spread2(self):
+        """Per-cluster per-dimension within-cluster variance (EMA of primary d1 / d)."""
+        ok = self._D1n > 1e-12
+        glob = self._D1[ok].sum() / max(self._D1n[ok].sum(), 1e-12) if ok.any() else 0.0
+        s = np.where(ok, self._D1 / np.where(ok, self._D1n, 1.0), glob)
+        return (s / self.d).astype(np.float32)
+
+    def _adjust(self, dist, idx):
+        return overlap_adjust(dist, idx, self._C, self.spread2(), self.overlap_exclusion,
+                              self.exclusion_strength)
 
     # -- revival (ported from faiss/contrib/e_means, MIT) ---------------------
 
@@ -431,6 +672,10 @@ class NeoEmeans:
         self._C[source] = donor
         self._N[target] = half
         self._C[target] = child
+        self._D1[source] /= 2
+        self._D1[target] = self._D1[source]
+        self._D1n[source] /= 2
+        self._D1n[target] = self._D1n[source]
         if self.revival == "cost":
             self._rstats[source] /= 2
             self._rstats[target] = self._rstats[source]
@@ -466,7 +711,10 @@ class NeoEmeans:
             self._axes = (ax / np.linalg.norm(ax, axis=1, keepdims=True)).astype(np.float32)
             self._axis_scale = 1.0
         self._t1 = None
+        self._thr_step = 0
         self._t2_prev = None
+        self._D1 = np.zeros(k, dtype=np.float64)   # EMA of primary d1 sums (spread)
+        self._D1n = np.zeros(k, dtype=np.float64)  # EMA of primary counts
         self.n_splits = 0
         plain = self.alpha == 0 and self.beta == 0  # e-means: one membership per row
         self.history = []
@@ -491,10 +739,29 @@ class NeoEmeans:
                     obj += float(dist[:, 0].sum(dtype=np.float64))
                     nassign += len(ids)
                 else:
-                    mask, sat = self._select(dist, idx, rng)
+                    sel = dist if self.overlap_exclusion is None else self._adjust(dist, idx)
+                    mask, sat = self._select(sel, idx, rng)
                     nsat += sat
                     rr, cc = np.nonzero(mask)
-                    _cluster_sums(xb[rr], idx[rr, cc], k, acc)
+                    if self.secondary_weight == 1.0:
+                        _cluster_sums(xb[rr], idx[rr, cc], k, acc)
+                    else:
+                        prim = cc == 0
+                        _cluster_sums(xb[rr[prim]], idx[rr[prim], 0], k, acc)
+                        sec = ~prim
+                        if self.secondary_weight == "likelihood" and sec.any():
+                            rs, cs = rr[sec], cc[sec]
+                            js, ps = idx[rs, cs], idx[rs, 0]
+                            s2 = self.spread2()
+                            wt = likelihood_weight(dist[rs, cs], dist[rs, 0],
+                                                   0.5 * (s2[js] + s2[ps]))
+                            M = sp.csr_matrix((wt, (js, np.arange(rs.size))), shape=(k, rs.size))
+                            acc[:, :d] += M @ xb[rs]
+                            acc[:, d] += np.bincount(js, weights=wt, minlength=k).astype(np.float32)
+                        elif self.secondary_weight > 0 and sec.any():
+                            acc2 = np.zeros_like(acc)
+                            _cluster_sums(xb[rr[sec]], idx[rr[sec], cc[sec]], k, acc2)
+                            acc += np.float32(self.secondary_weight) * acc2
                     obj += float(dist[rr, cc].sum(dtype=np.float64))
                     nassign += rr.size
                     nout += int((~mask.any(axis=1)).sum())
@@ -502,6 +769,13 @@ class NeoEmeans:
                     last_dist[b:b + len(ids)], last_idx[b:b + len(ids)] = dist, idx
                 a = R.scheduled_alpha(a0, step, total)
                 decay = 1.0 - a
+                if (self.overlap_exclusion is not None or self.secondary_weight == "likelihood"
+                        or self.removal_cost == "likelihood") and mask is not None:  # per-cluster spread from primaries
+                    pr = np.flatnonzero(mask[:, 0])
+                    self._D1 *= decay
+                    self._D1n *= decay
+                    self._D1 += a * np.bincount(idx[pr, 0], weights=dist[pr, 0], minlength=k)
+                    self._D1n += a * np.bincount(idx[pr, 0], minlength=k)
                 if self.revival == "cost":
                     if plain:
                         _removal_stats(xb, idx[:, 0], dist[:, 0], dist[:, 1], self._C,
@@ -515,7 +789,8 @@ class NeoEmeans:
                         d1p = dist[p, 0]
                         _removal_stats(xb[p], idx[p, 0], d1p, d1p, self._C, self._axes,
                                        self._brem)
-                        gain = neo_removal_gain(dist, mask)
+                        gain = (neo_removal_gain(dist, mask) if self.removal_cost == "neo"
+                                else likelihood_removal_gain(dist, idx, mask, self.spread2()))
                         self._brem[:, d] += np.bincount(idx.ravel(), weights=gain.ravel(),
                                                         minlength=k).astype(np.float32)
                     self._rstats[:, d] = decay * self._rstats[:, d] + a * self._brem[:, d]
@@ -560,12 +835,20 @@ class NeoEmeans:
                 last_dist[rest, :m], last_idx[rest, :m] = search(rest, m)
             U_visit, info = exact_global_select(
                 last_dist, last_idx, k, int(round(self.alpha * n)),
-                int(round(self.beta * n)), search)
+                int(round(self.beta * n)), search,
+                adjust=None if self.overlap_exclusion is None else self._adjust)
             self.final_info = info
+            short = int(round((1 + self.alpha) * n)) - U_visit.nnz
+            if short > 0 and self.overlap_exclusion is not None:
+                import warnings
+                warnings.warn("overlap_exclusion leaves only %d allowed pairs, %d short of the "
+                              "(1+alpha)n budget; returning all allowed pairs"
+                              % (U_visit.nnz, short), RuntimeWarning)
             inverse = np.empty(n, dtype=np.int64)
             inverse[order] = np.arange(n)
             self.U = U_visit[inverse]
-            self.centroids, _ = cluster_means(x, self.U, previous=self._C)
+            self.centroids, _ = weighted_means(x, self._C, self.U, self.secondary_weight,
+                                               previous=self._C, spread2=self.spread2())
         else:
             self.centroids = self._C.copy()
             self.U = None
@@ -575,12 +858,28 @@ class NeoEmeans:
                 x, k, self.alpha, self.beta, init_centroids=self.centroids,
                 max_iter=self.refine_iters, m=m, backend=self.backend)
             self.refine_history = h
+        self._apply_overlap(x)
         self.m_used = m
         self.train_time = time.perf_counter() - t0
         return self.centroids, self.U
 
-    def assign(self, x, alpha=None, beta=None):
-        """Exact NEO assignment of x to the trained centroids."""
+    def _assign_auto(self, x, alpha, beta, backend):
+        """overlap="auto" on new rows: exact beta outliers, then the trained rule."""
+        from ._overlap import auto_overlap
         from .neo_kmeans import neo_assign
+        x = np.ascontiguousarray(x, dtype=np.float32)
+        U0 = neo_assign(x, self.centroids, 0.0, self.beta if beta is None else beta, m=1,
+                        backend=backend)
+        keep = np.diff(U0.indptr) > 0
+        U, _, _ = auto_overlap(x, self.centroids, keep, self.alpha if alpha is None else alpha,
+                               eps=self.overlap_info["eps"], logv=self._auto_logv)
+        return U
+
+    def assign(self, x, alpha=None, beta=None):
+        """Exact NEO assignment of x to the trained centroids (with overlap="auto": the
+        trained data-decided rule, alpha as a ceiling)."""
+        from .neo_kmeans import neo_assign
+        if self.overlap == "auto" and self.overlap_info is not None:
+            return self._assign_auto(x, alpha, beta, self.backend)
         return neo_assign(x, self.centroids, self.alpha if alpha is None else alpha,
                           self.beta if beta is None else beta, m=self.m, backend=self.backend)
