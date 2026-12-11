@@ -21,6 +21,7 @@ em.memberships                        # (n, k) boolean scipy CSR: all membership
 em.outliers                           # (n,) bool
 distances, nearest = em.assign(x_new) # e-means semantics (nearest centroid)
 U_new = em.assign_neo(x_new)          # exact NEO memberships of new data
+ghost_pairs(em.memberships)           # near-duplicate cluster pairs, if any (from neo_e_means)
 ```
 
 ## Install
@@ -75,11 +76,14 @@ Per mini-batch (batch size and step from the e-means scaling laws, cosine-anneal
    0.357 on yeast.
 5. **Exact finalization:** the last epoch keeps each row's candidates (no extra distance
    pass). One global NEO selection, with saturated rows re-searched until provably exact,
-   fixes the memberships, so trace(UᵀU) = (1+α)n and #unassigned ≤ βn hold *exactly*. The
+   fixes the memberships, so trace(UᵀU) = (1+α)n and #unassigned ≤ βn hold *exactly*
+   (with the default `overlap="budget"`; `overlap="auto"` makes α a ceiling). The
    centroids are then the means of their members.
 
 Options beyond the e-means arguments: `alpha`, `beta`, `m`, `assign_mode`, `removal_cost`,
-`refine_iters` (extra exact full-batch NEO-K-Means steps), `precision`, `device`. The lower-level
+`refine_iters` (extra exact full-batch NEO-K-Means steps), `overlap` (`"budget"` or the
+experimental `"auto"`, below), `precision`, `device`. Opt-in research options:
+`secondary_weight`, `overlap_exclusion`, `removal_cost="likelihood"`, `threshold_lr="rm"`. The lower-level
 classes `neo_e_means.NeoEmeans` (NumPy) and `neo_e_means.torch_backend.NeoEmeansTorch` expose
 everything. `neo_e_means.neo_kmeans` is a vectorized full-batch NEO-K-Means.
 
@@ -91,7 +95,9 @@ cluster pairs whose membership Jaccard is above 0.8; a non-empty result is worth
 likelihood rule, threshold chosen without labels), with α as a ceiling and the βn outliers kept.
 In our benchmark it removed every ghost and raised ONMI on separated data (e.g. 0.974 vs 0.887
 at 9σ), but with heavy overlap (RCV1, text embeddings) it assigns fewer memberships than the
-truth and loses on ONMI. Default: `overlap="budget"` (unchanged).
+truth and loses on ONMI. Default: `overlap="budget"` (unchanged). Rule of thumb: try `"auto"`
+when `ghost_pairs` reports duplicates or the clusters are expected to be mostly separate; keep
+`"budget"` when most points truly belong to several clusters.
 
 ```python
 model = Emeans(d, k, alpha=0.3, beta=0.01, overlap="auto")

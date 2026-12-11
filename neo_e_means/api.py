@@ -17,6 +17,8 @@ attributes (``centroids``, ``assignments``, ``obj``, ``iteration_stats``,
 quantizers and the distributed / sharded classes.
 """
 
+import sys
+
 import numpy as np
 import scipy.sparse as sp
 
@@ -118,7 +120,9 @@ class _Compat:
         return C, labels
 
     def assign_neo(self, x, alpha=None, beta=None):
-        """Exact NEO memberships (n, k) CSR of x with the trained centroids."""
+        """Exact NEO memberships (n, k) CSR of x with the trained centroids. With
+        overlap="auto" the trained data-decided rule is applied instead (alpha is a
+        ceiling, the beta outliers stay exact)."""
         return self.model.assign(np.asarray(x, dtype=np.float32), alpha, beta)
 
 
@@ -127,7 +131,10 @@ class NumpyEmeans(_Compat):
 
     Extra keyword arguments: ``alpha``, ``beta`` (overlap and outlier
     fractions; 0, 0 gives e-means) and any ``neo_e_means.NeoEmeans`` option
-    (``m``, ``assign_mode``, ``removal_cost``, ``refine_iters``, ...).
+    (``m``, ``assign_mode``, ``removal_cost``, ``refine_iters``, ``overlap``, ...).
+    ``overlap="auto"`` (experimental) decides the extra memberships from the
+    data with alpha as a ceiling; ``neo_e_means.ghost_pairs(em.memberships)``
+    lists near-duplicate clusters.
     """
 
     def train(self, x, init_centroids=None):
@@ -155,7 +162,7 @@ class Emeans(_Compat):
     Triton top-m kernel, Apple GPUs use MPS); returns tensors on that device.
     NumPy input trains on the CPU like ``NumpyEmeans``. Extra keyword
     arguments: ``alpha``, ``beta``, ``precision`` ("fp32", "tf32", "bf16") and
-    ``NeoEmeans`` options. ``assignment_backend`` is accepted and ignored.
+    ``NeoEmeans`` options (including the experimental ``overlap="auto"``). ``assignment_backend`` is accepted and ignored.
     """
 
     def __init__(self, d, k, nepochs=5, *args, assignment_backend="auto", precision=None,
@@ -165,11 +172,10 @@ class Emeans(_Compat):
         self.precision = precision
 
     def train(self, x, init_centroids=None):
-        try:
-            import torch
-            is_tensor = isinstance(x, torch.Tensor)
-        except ImportError:
-            is_tensor = False
+        # a tensor means torch is already imported; importing it here for NumPy input
+        # would load a second OpenMP runtime next to faiss' on macOS (crash)
+        torch = sys.modules.get("torch")
+        is_tensor = torch is not None and isinstance(x, torch.Tensor)
         if not is_tensor:
             em = NumpyEmeans.__new__(NumpyEmeans)
             em.__dict__.update(self.__dict__)
