@@ -8,7 +8,7 @@ from .neo_e_means import NeoEmeans, default_m
 from .neo_kmeans import (cluster_means, estimate_alpha_beta, memberships_to_csr, neo_assign,
                          neo_assign_greedy, neo_kmeans, neo_objective)
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 __all__ = [
     "Emeans", "NumpyEmeans", "primary_labels", "NeoEmeans", "default_m", "neo_kmeans", "neo_assign", "neo_assign_greedy",

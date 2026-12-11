@@ -5,7 +5,7 @@ type: software
 authors:
   - family-names: Hashemi
     given-names: Alireza
-version: 0.2.0
+version: 0.2.1
 license: MIT
 repository-code: "https://github.com/ialireza13/neo_e_means"
 url: "https://pypi.org/project/neo-e-means/"
