@@ -11,6 +11,8 @@
 - Documentation site (MkDocs, API reference from the docstrings, user guide), built on every
   pull request and deployed to GitHub Pages from main. NumPy-style parameter sections in the
   public docstrings.
+- `bench/profile.py`: time and peak memory (CPU RSS, CUDA) against n and CPU thread scaling,
+  one fresh process per run, JSON lines out.
 - `CITATION.cff`, `CONTRIBUTING.md` and issue templates.
 
 ## 0.2.0 (2026-12-10; all defaults unchanged)
