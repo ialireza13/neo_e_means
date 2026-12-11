@@ -30,7 +30,9 @@ Issues = "https://github.com/ialireza13/neo_e_means/issues"
 faiss = ["faiss-cpu>=1.16"]
 torch = ["torch>=2.2"]
 all = ["faiss-cpu>=1.16", "torch>=2.2"]
-dev = ["pytest", "scikit-learn", "matplotlib", "pandas", "faiss-cpu>=1.16", "build", "twine"]
+dev = ["pytest", "pytest-cov", "scikit-learn", "matplotlib", "pandas", "faiss-cpu>=1.16", "build",
+       "twine"]
+docs = ["mkdocs-material", "mkdocstrings[python]"]
 
 [tool.setuptools]
 packages = ["neo_e_means"]

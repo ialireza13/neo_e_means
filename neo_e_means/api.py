@@ -65,7 +65,10 @@ class _Compat:
         self.capture_assignments = bool(capture_assignments)
         self.spherical = False
         self.unused_threshold = unused_threshold
-        self.max_points_per_centroid = max_points_per_centroid
+        if max_points_per_centroid is not None and int(max_points_per_centroid) < 1:
+            raise ValueError("max_points_per_centroid must be a positive integer or None")
+        self.max_points_per_centroid = (None if max_points_per_centroid is None
+                                        else int(max_points_per_centroid))
         self.alpha, self.beta = float(alpha), float(beta)
         if unused_threshold is None:
             revival = neo_kwargs.pop("revival", "cost")
@@ -132,6 +135,56 @@ class NumpyEmeans(_Compat):
     Extra keyword arguments: ``alpha``, ``beta`` (overlap and outlier
     fractions; 0, 0 gives e-means) and any ``neo_e_means.NeoEmeans`` option
     (``m``, ``assign_mode``, ``removal_cost``, ``refine_iters``, ``overlap``, ...).
+
+    With ``max_points_per_centroid`` set and ``n > max_points_per_centroid * k``,
+    training uses a seeded subset of that many rows, as in faiss e-means. Rows left
+    out get label -1, no memberships and ``outliers`` False; the alpha/beta budgets
+    apply to the subset. To get memberships for every row, call
+    ``assign_neo(x)`` after training.
+
+    Parameters
+    ----------
+    d, k : int
+        Dimension and number of clusters.
+    nepochs : float, default 5
+        Passes over the data (fractional values allowed).
+    batch_size, alpha0, batch_law
+        e-means recipe: mini-batch size and peak EMA step. ``None`` / ``"auto"`` use
+        the e-means scaling laws.
+    seed : int, default 1234
+        Seed for initialization, batching and subsampling.
+    alpha : float, default 0
+        Extra memberships as a fraction of n: ``(1 + alpha) * n`` memberships in total
+        (a ceiling with ``overlap="auto"``).
+    beta : float, default 0
+        At most ``beta * n`` rows are left unassigned as outliers.
+    unused_threshold : float, optional
+        e-means' mass-based revival threshold; 0 disables revival. The default uses
+        overlap-aware cost-based revival.
+    max_points_per_centroid : int, optional
+        Train on a seeded subset of ``max_points_per_centroid * k`` rows (see above).
+    capture_assignments : bool, default True
+        Return labels from ``train``.
+    assignment_chunk_size, verbose
+        Accepted for faiss compatibility.
+    **neo_kwargs
+        Any ``NeoEmeans`` option, e.g. ``overlap``, ``m``, ``assign_mode``,
+        ``refine_iters``.
+
+    Attributes
+    ----------
+    centroids : ndarray of shape (k, d)
+    assignments : ndarray of shape (n,)
+        Nearest assigned centroid per row; -1 for outliers and for rows left out of
+        the training subset.
+    memberships : scipy.sparse.csr_matrix of shape (n, k), bool
+        All memberships.
+    outliers : ndarray of shape (n,), bool
+        Rows with no membership.
+    obj, iteration_stats, recipe, n_splits
+        Training history, as in faiss e-means.
+    model : NeoEmeans
+        The underlying model (``model.overlap_info`` with ``overlap="auto"``).
     ``overlap="auto"`` (experimental) decides the extra memberships from the
     data with alpha as a ceiling; ``neo_e_means.ghost_pairs(em.memberships)``
     lists near-duplicate clusters.

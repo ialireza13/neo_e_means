@@ -54,6 +54,25 @@ def neo_assign(x, centroids, alpha, beta, m=None, backend="auto", return_info=Fa
     """Exact NEO assignment of x to fixed centroids (Algorithm 1, lines 3-14).
 
     With m < k, saturated rows are widened until the selection is exact.
+
+    Parameters
+    ----------
+    x : ndarray of shape (n, d)
+    centroids : ndarray of shape (k, d)
+    alpha, beta : float
+        Overlap and outlier fractions of n.
+    m : int, optional
+        Initial candidates per row.
+    backend : {"auto", "numpy", "faiss", "torch"}
+        Top-m search backend (see ``topm_search``; "auto" is the NumPy kernel).
+    return_info : bool, default False
+        Also return a dict with the selection's thresholds and ``objective``.
+
+    Returns
+    -------
+    U : scipy.sparse.csr_matrix of shape (n, k), bool
+        Exactly ``round((1 + alpha) * n)`` memberships, at most ``round(beta * n)``
+        empty rows.
     """
     from .neo_e_means import exact_global_select, default_m
     n, k = x.shape[0], centroids.shape[0]
@@ -111,6 +130,31 @@ def neo_kmeans(x, k, alpha, beta, init_centroids=None, init_labels=None, max_ite
 
     Returns (centroids, U, history) with U an (n, k) boolean CSR matrix and
     history the objective at each iteration (non-increasing, Theorem 1).
+
+    Parameters
+    ----------
+    x : ndarray of shape (n, d)
+    k : int
+    alpha, beta : float
+        Overlap and outlier fractions; the result has exactly ``(1 + alpha) * n``
+        memberships (rounded) and at most ``beta * n`` unassigned rows.
+    init_centroids : ndarray of shape (k, d), optional
+    init_labels : ndarray of shape (n,), optional
+    max_iter : int, default 100
+    tol : float, default 0
+        Stop when the objective decreases by at most this much.
+    m : int, optional
+        Candidates per row for the assignment (default ``default_m``); the selection
+        stays exact for any m.
+    backend : {"auto", "numpy", "faiss", "torch"}
+        Top-m search backend (see ``topm_search``; "auto" is the NumPy kernel).
+
+    Returns
+    -------
+    centroids : ndarray of shape (k, d)
+    U : scipy.sparse.csr_matrix of shape (n, k), bool
+    history : ndarray
+        Objective after each iteration.
     """
     x = np.ascontiguousarray(x, dtype=np.float32)
     n = x.shape[0]
@@ -152,6 +196,27 @@ def estimate_alpha_beta(x, centroids, alpha_delta=1.9, beta_delta=6.0):
 
     ``alpha_delta=None`` selects the second (normalized distance) strategy.
     Uses Euclidean (not squared) distances, as the MATLAB code does.
+
+    Parameters
+    ----------
+    x : ndarray of shape (n, d)
+    centroids : ndarray of shape (k, d)
+        Centroids of a first, non-overlapping clustering (e.g. e-means).
+    alpha_delta : float or None, default 1.9
+        A row counts toward overlap with cluster j when its distance to j is within
+        mean + alpha_delta * std of j's own members' distances.
+    beta_delta : float, default 6.0
+        A row counts as an outlier when its nearest distance exceeds
+        mean + beta_delta * std over all rows.
+
+    Returns
+    -------
+    alpha, beta : float
+
+    Notes
+    -----
+    Builds a dense (n, k) distance matrix: use a random sample of rows when n * k is
+    large.
     """
     x = np.asarray(x, dtype=np.float64)
     C = np.asarray(centroids, dtype=np.float64)

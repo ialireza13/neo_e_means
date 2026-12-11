@@ -1,0 +1,30 @@
+site_name: neo-e-means
+site_description: Overlapping k-means with outliers, trained with the e-means recipe
+repo_url: https://github.com/ialireza13/neo_e_means
+repo_name: ialireza13/neo_e_means
+theme:
+  name: material
+  features: [navigation.sections, content.code.copy]
+nav:
+  - Home: index.md
+  - User guide: guide.md
+  - API reference: api.md
+  - Changelog: changelog.md
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          options:
+            docstring_style: numpy
+            show_source: false
+            show_root_heading: true
+            heading_level: 3
+            members_order: source
+markdown_extensions:
+  - admonition
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.snippets
+  - toc:
+      permalink: true

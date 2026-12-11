@@ -19,7 +19,16 @@ def labels_to_csr(labels, k=None):
 def average_f1(U_pred, U_true):
     """Average F1 of Section 5.1: each ground-truth cluster is matched to the
     predicted cluster with the best F1, and these F1 scores are averaged.
-    Empty predicted clusters are ignored (as in the paper)."""
+    Empty predicted clusters are ignored (as in the paper).
+
+    Parameters
+    ----------
+    U_pred, U_true : sparse or dense (n, k_pred) and (n, k_true) membership matrices
+
+    Returns
+    -------
+    float
+    """
     P = sp.csc_matrix(U_pred, dtype=np.float64)
     T = sp.csc_matrix(U_true, dtype=np.float64)
     inter = (T.T @ P).toarray()                      # |S_i ∩ C_j|
@@ -32,7 +41,20 @@ def average_f1(U_pred, U_true):
 
 
 def outlier_scores(U_pred, is_outlier):
-    """Precision / recall / F1 of 'unassigned' as an outlier detector."""
+    """Precision / recall / F1 of 'unassigned' as an outlier detector.
+
+    Parameters
+    ----------
+    U_pred : sparse or dense (n, k) membership matrix
+    is_outlier : ndarray of shape (n,), bool
+        True outliers.
+
+    Returns
+    -------
+    dict
+        ``precision``, ``recall``, ``f1``, ``n_pred`` (unassigned rows) and ``n_true``.
+        All three scores are 1 when there are no true and no predicted outliers.
+    """
     pred = np.asarray(sp.csr_matrix(U_pred).sum(axis=1)).ravel() == 0
     tp = int((pred & is_outlier).sum())
     p = tp / max(int(pred.sum()), 1)
@@ -57,6 +79,16 @@ def ghost_pairs(U, threshold=0.8):
     membership Jaccard |C_i & C_j| / |C_i | C_j| exceeds ``threshold``, sorted by Jaccard
     (largest first). The exact NEO budget can create such pairs on data that does not
     overlap (see ``NeoEmeans(overlap="auto")``); a non-empty result is worth inspecting.
+
+    Parameters
+    ----------
+    U : sparse or dense (n, k) membership matrix
+    threshold : float, default 0.8
+
+    Returns
+    -------
+    pairs : ndarray of shape (p, 2), int
+    jaccard : ndarray of shape (p,)
     """
     U = sp.csc_matrix(U, dtype=np.float64)
     size = np.asarray(U.sum(axis=0)).ravel()
