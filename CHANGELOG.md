@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- `max_points_per_centroid` must be a positive integer (0 and negative values now raise
+  `ValueError`, as in faiss e-means). The docstring now says what happens to rows left out
+  of the training subset: label -1, no memberships, budgets taken over the subset;
+  `assign_neo(x)` gives memberships for every row.
+- CI: Python 3.10 and 3.13 on Linux and macOS; a CPU-torch job runs the torch backend tests
+  and reports coverage.
+- Documentation site (MkDocs, API reference from the docstrings, user guide), built on every
+  pull request and deployed to GitHub Pages from main. NumPy-style parameter sections in the
+  public docstrings.
+- `bench/profile.py`: time and peak memory (CPU RSS, CUDA) against n and CPU thread scaling,
+  one fresh process per run, JSON lines out.
+- `CITATION.cff`, `CONTRIBUTING.md` and issue templates.
+
 ## 0.2.0 (2026-12-10; all defaults unchanged)
 
 New:

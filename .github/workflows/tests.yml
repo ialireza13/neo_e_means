@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        python: ["3.10", "3.12"]
+        python: ["3.10", "3.13"]
         faiss: [true, false]
     steps:
       - uses: actions/checkout@v7
@@ -28,6 +28,31 @@ jobs:
         run: python -m pip install "faiss-cpu>=1.16"
       - name: Test
         run: python -m pytest tests -q -rs
+
+  torch-and-coverage:
+    # CPU torch backend tests (their own process: NEO_EMEANS_NO_FAISS=1) and a
+    # coverage report over the whole suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -e . pytest pytest-cov scikit-learn "faiss-cpu>=1.16"
+      - name: Test (numpy / faiss)
+        run: python -m pytest tests -q -rs --cov=neo_e_means --cov-report=
+      - name: Test (torch, CPU)
+        env:
+          NEO_EMEANS_NO_FAISS: "1"
+        run: python -m pytest tests/test_torch.py -q -rs --cov=neo_e_means --cov-append --cov-report=
+      - name: Coverage report
+        run: |
+          python -m coverage report -m | tee coverage.txt
+          { echo '```'; cat coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   build:
     runs-on: ubuntu-latest

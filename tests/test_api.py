@@ -55,6 +55,15 @@ def test_max_points_per_centroid_and_validation():
     C, lab = em.train(x)
     assert (lab == -1).sum() == 20000 - 3200
     assert em.memberships.shape == (20000, 32)
+    out = lab == -1                     # rows left out of the training subset
+    assert em.memberships[out].nnz == 0 and not em.outliers[out].any()
+    kept = em.memberships[~out]
+    assert kept.nnz == round(1.1 * 3200)  # the budgets apply to the subset
+    full = em.assign_neo(x)             # every row, budgets of the full input
+    assert full.shape == (20000, 32) and full.nnz == round(1.1 * 20000)
+    for bad_cap in (0, -5):
+        with pytest.raises(ValueError, match="max_points_per_centroid"):
+            NumpyEmeans(16, 32, max_points_per_centroid=bad_cap)
     with pytest.raises(ValueError):
         NumpyEmeans(16, 32).train(x[:10])
     bad = x.copy(); bad[3, 2] = np.nan
