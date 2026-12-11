@@ -3,7 +3,7 @@
 import numpy as np
 import scipy.sparse as sp
 
-__all__ = ["average_f1", "outlier_scores", "overlap_stats", "labels_to_csr"]
+__all__ = ["average_f1", "outlier_scores", "overlap_stats", "labels_to_csr", "ghost_pairs"]
 
 
 def labels_to_csr(labels, k=None):
@@ -48,3 +48,23 @@ def overlap_stats(U):
     deg = np.asarray(sp.csr_matrix(U).sum(axis=1)).ravel()
     return dict(assign_per_row=float(deg.mean()), unassigned=float((deg == 0).mean()),
                 multi=float((deg > 1).mean()))
+
+
+def ghost_pairs(U, threshold=0.8):
+    """Pairs of clusters that share almost all their members ("ghost" duplicates).
+
+    Returns (pairs, jaccard): pairs is an (p, 2) int array of cluster ids (i < j) whose
+    membership Jaccard |C_i & C_j| / |C_i | C_j| exceeds ``threshold``, sorted by Jaccard
+    (largest first). The exact NEO budget can create such pairs on data that does not
+    overlap (see ``NeoEmeans(overlap="auto")``); a non-empty result is worth inspecting.
+    """
+    U = sp.csc_matrix(U, dtype=np.float64)
+    size = np.asarray(U.sum(axis=0)).ravel()
+    co = (U.T @ U).tocoo()
+    m = co.row < co.col
+    r, c, v = co.row[m], co.col[m], co.data[m]
+    jac = v / np.maximum(size[r] + size[c] - v, 1)
+    sel = jac > threshold
+    order = np.argsort(-jac[sel], kind="stable")
+    pairs = np.stack([r[sel], c[sel]], axis=1)[order].astype(np.int64)
+    return pairs.reshape(-1, 2), jac[sel][order]

@@ -83,6 +83,22 @@ Options beyond the e-means arguments: `alpha`, `beta`, `m`, `assign_mode`, `remo
 classes `neo_e_means.NeoEmeans` (NumPy) and `neo_e_means.torch_backend.NeoEmeansTorch` expose
 everything. `neo_e_means.neo_kmeans` is a vectorized full-batch NEO-K-Means.
 
+**Duplicate ("ghost") clusters and `overlap="auto"` (experimental).** The exact budget makes
+αn extra memberships whether or not the data overlap. On well-separated data this can create
+near-duplicate clusters that share most of their members. `neo_e_means.ghost_pairs(U)` lists
+cluster pairs whose membership Jaccard is above 0.8; a non-empty result is worth a look.
+`overlap="auto"` lets the data decide each row's extra memberships after training (a per-cluster
+likelihood rule, threshold chosen without labels), with α as a ceiling and the βn outliers kept.
+In our benchmark it removed every ghost and raised ONMI on separated data (e.g. 0.974 vs 0.887
+at 9σ), but with heavy overlap (RCV1, text embeddings) it assigns fewer memberships than the
+truth and loses on ONMI. Default: `overlap="budget"` (unchanged).
+
+```python
+model = Emeans(d, k, alpha=0.3, beta=0.01, overlap="auto")
+model.train(x)
+pairs, jaccard = ghost_pairs(model.memberships)
+```
+
 **Not supported (vs faiss e-means):** the caller-driven `begin/accumulate/update/finalize`
 loop, `spherical=True`, quantizers, and the distributed and sharded classes.
 

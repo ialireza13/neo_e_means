@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased (all defaults unchanged)
+
+- `threshold_lr="rm"`: Robbins–Monro step 1/(t+20)^0.7 for `assign_mode="threshold"`. The
+  default constant step (0.05) settles into a 2-cycle in log t2 for realistic batch sizes, biasing
+  training-time assignments (the returned budgets stay exact).
+- Research options: `secondary_weight` (float or `"likelihood"`), `overlap_exclusion`
+  (`"bimodal"`, `"penalty"`), `removal_cost="likelihood"`.
+- `make_overlap_blobs`: synthetic data with genuine multi-membership points.
+- `ghost_pairs(U, threshold=0.8)`: lists near-duplicate ("ghost") cluster pairs by membership
+  Jaccard.
+- `overlap="auto"` (experimental; default `"budget"` unchanged): after training, each row's
+  extra memberships are decided by a per-cluster likelihood rule whose threshold is chosen
+  without labels; α is a ceiling and the βn outliers are kept. With it, `secondary_weight`
+  defaults to 0 (otherwise still 1). `assign()` applies the trained rule to new rows. In our
+  benchmark: no ghosts, better on separated data, fewer memberships than the truth under heavy
+  overlap.
+- Fix (exclusion path only): exact finalization widens when the stored candidates cannot fill the
+  budget; `overlap_exclusion` warns when the exact budget is infeasible.
+
 ## 0.1.1
 
 - **Faster CPU search.** The top-m search now runs blocked NumPy work items on a thread pool:

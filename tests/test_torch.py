@@ -28,13 +28,14 @@ def test_device_select_matches_numpy(device):
 
 
 @pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("mode", ["batch", "threshold"])
-def test_torch_matches_numpy_backend(device, mode):
+@pytest.mark.parametrize("mode,lr", [("batch", 0.05), ("threshold", 0.05), ("threshold", "rm")])
+def test_torch_matches_numpy_backend(device, mode, lr):
     X, Ut, _, iso = make_neo_blobs(20000, 8, 10, alpha=0.15, beta=0.01, seed=7)
-    a = NeoEmeans(8, 10, 0.15, 0.01, nepochs=3, seed=1, assign_mode=mode, backend="numpy")
+    a = NeoEmeans(8, 10, 0.15, 0.01, nepochs=3, seed=1, assign_mode=mode, backend="numpy",
+                  threshold_lr=lr)
     ca, Ua = a.train(X)
     b = NeoEmeansTorch(8, 10, 0.15, 0.01, nepochs=3, seed=1, assign_mode=mode, device=device,
-                       precision="fp32")
+                       precision="fp32", threshold_lr=lr)
     cb, Ub = b.train(X)
     assert Ub.nnz == 20000 + 3000
     assert b.n_splits == a.n_splits

@@ -251,3 +251,107 @@ def test_threaded_topm_matches_float64(n, k, m):
         assert (i == ref).mean() > 0.9995
         np.testing.assert_allclose(d, np.take_along_axis(D, i, 1), rtol=1e-4, atol=1e-4)
         assert np.all(np.diff(d, axis=1) >= 0)
+
+
+def test_likelihood_removal_gain_cases():
+    # rows: [primary + secondary], [primary only], [outlier]; columns sorted ascending
+    dist = np.array([[1.0, 1.0, 9.0], [2.0, 5.0, 7.0], [50.0, 60.0, 70.0]], np.float32)
+    idx = np.array([[0, 1, 2], [1, 2, 0], [2, 0, 1]])
+    mask = np.array([[1, 1, 0], [1, 0, 0], [0, 0, 0]], bool)
+    s2 = np.ones(3, np.float32)
+    g = ne_mod.likelihood_removal_gain(dist, idx, mask, s2)
+    # marginal pair is (0, 1): w = 1 (equal distance), price = 1
+    assert g[0, 1] == pytest.approx(1 - 1)           # duplicate secondary: price - w d
+    assert g[0, 0] == pytest.approx(1 - 1 + 0 * 1)   # primary promoted at weight 1
+    assert g[1, 0] == pytest.approx(5 - 2)           # e-means d2 - d1
+    assert (g[2] == 0).all() and g[1, 1:].sum() == 0
+
+
+def test_likelihood_removal_cost_reduces_to_e_means():
+    X, _, _, _ = make_neo_blobs(4000, 8, 8, 0.0, 0.0, seed=0)
+    kw = dict(nepochs=2, seed=3)
+    a = NeoEmeans(8, 8, 0.0, 0.0, removal_cost="likelihood", **kw).train(X)
+    b = NeoEmeans(8, 8, 0.0, 0.0, removal_cost="primary", **kw).train(X)
+    np.testing.assert_array_equal(a[0], b[0])
+
+
+def test_likelihood_removal_cost_budgets():
+    X, _, _, _ = make_neo_blobs(5000, 8, 10, 0.5, 0.02, seed=1)
+    m = NeoEmeans(8, 10, 0.5, 0.02, nepochs=3, removal_cost="likelihood", seed=0)
+    C, U = m.train(X)
+    assert U.nnz == round(1.5 * 5000)
+    assert (np.asarray(U.sum(1)).ravel() == 0).sum() <= 100
+
+
+@pytest.mark.parametrize("alpha", [0.0, 0.3, 1.0, 3.0])
+def test_make_overlap_blobs(alpha):
+    from neo_e_means import make_overlap_blobs
+    n, k = 5000, 12
+    X, U, C, iso = make_overlap_blobs(n, 6, k, alpha, 0.02, seed=1)
+    deg = np.asarray(U.sum(1)).ravel()
+    assert X.shape == (n, 6) and U.shape == (n, k) and C.shape == (k, 6)
+    assert U.nnz - (n - 100) == round(alpha * n)       # exactly alpha*n extras
+    assert iso.sum() == 100 and (deg[iso] == 0).all() and (deg[~iso] >= 1).all()
+    assert deg.max() <= 5
+    # overlap points sit at the mean of their clusters' centers (+ unit noise)
+    rows = np.flatnonzero(deg >= 2)
+    if len(rows):
+        mean_c = np.stack([C[U[i].indices].mean(0) for i in rows[:300]])
+        prim = C[[U[i].indices[0] for i in rows[:300]]]
+        r_mean = np.linalg.norm(X[rows[:300]] - mean_c, axis=1).mean()
+        r_prim = np.linalg.norm(X[rows[:300]] - prim, axis=1).mean()
+        assert r_mean < r_prim
+        assert abs(r_mean - np.sqrt(6)) < 0.3   # chi distribution, d=6, sigma=1
+
+
+def test_exclusion_keeps_exact_budget_at_high_alpha():
+    # regression: with overlap_exclusion the top-m window can hold too few allowed pairs;
+    # the finalization must then widen instead of returning fewer than (1+alpha)n pairs
+    from neo_e_means import make_overlap_blobs
+    n, k = 20000, 16
+    X, Ut, _, iso = make_overlap_blobs(n, 32, k, 3.0, 0.01, nn_dist=4, seed=0)
+    a, b = (Ut.nnz - n) / n, float(iso.mean())
+    init = X[np.random.RandomState(0).permutation(n)[:k]]
+    C, U = NeoEmeans(32, k, a, b, nepochs=2, seed=0, overlap_exclusion="penalty").train(
+        X, init_centroids=init)
+    assert U.nnz == round((1 + a) * n)
+    assert (np.asarray(U.sum(1)).ravel() == 0).sum() <= round(b * n)
+    # the hard exclusion can make the budget infeasible (fewer allowed pairs than (1+alpha)n
+    # even over all k centroids): then it widens to k, warns, and never selects excluded pairs
+    with pytest.warns(RuntimeWarning, match="short of"):
+        m_ = NeoEmeans(32, k, a, b, nepochs=2, seed=0, overlap_exclusion="bimodal")
+        m_.train(X, init_centroids=init)
+    assert m_.final_info["max_width"] == k
+
+
+def test_threshold_lr_rm_converges_where_constant_cycles():
+    from neo_e_means import make_overlap_blobs
+    n, d, k = 50000, 8, 8
+    X, Ut, Ct, iso = make_overlap_blobs(n, d, k, 1.0, 0.01, nn_dist=4.0, seed=4)
+    a, b = (Ut.nnz - n) / n, float(iso.mean())
+    D, I = topm_search(X, Ct, k)
+    _, info = neo_select(D, I, round(a * n), round(b * n), return_info=True)
+    errs = {}
+    for lr in (0.05, "rm"):
+        m = NeoEmeans(d, k, a, b, assign_mode="threshold", m=k, threshold_lr=lr, seed=0)
+        m._t1, m._t2_prev, m._thr_step = None, None, 0
+        rng = np.random.default_rng(1)
+        tail = []
+        for t in range(3000):
+            r = rng.integers(0, n, size=2048)
+            m._select(D[r], I[r], rng)
+            if t >= 2900:
+                tail.append(m._log_t2)
+        errs[lr] = (np.ptp(tail), abs(np.exp(np.mean(tail)) - info["t2"]) / info["t2"])
+    assert errs[0.05][0] > 0.2           # constant step: 2-cycle of +-5*lr/2 in log t2
+    assert errs["rm"][0] < 0.02 and errs["rm"][1] < 0.02
+
+
+def test_threshold_lr_rm_training_budgets():
+    X, _, _, _ = make_neo_blobs(5000, 8, 10, 0.5, 0.02, seed=1)
+    m = NeoEmeans(8, 10, 0.5, 0.02, nepochs=2, assign_mode="threshold", threshold_lr="rm", seed=0)
+    C, U = m.train(X)
+    assert U.nnz == round(1.5 * 5000)
+    assert m._thr_step > 0
+    with pytest.raises(ValueError):
+        NeoEmeans(8, 10, 0.5, 0.02, threshold_lr="fast")
