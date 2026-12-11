@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 (2026-12-11; all defaults unchanged)
 
 - `max_points_per_centroid` must be a positive integer (0 and negative values now raise
   `ValueError`, as in faiss e-means). The docstring now says what happens to rows left out
