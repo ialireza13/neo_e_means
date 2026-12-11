@@ -1,8 +1,11 @@
 """The drop-in API: same calls as faiss.contrib.e_means, NEO extras."""
+import importlib.util
+
 import numpy as np
 import pytest
 
-faiss = pytest.importorskip("faiss")
+needs_faiss = pytest.mark.skipif(importlib.util.find_spec("faiss") is None,
+                                 reason="faiss not installed (optional)")
 from neo_e_means import NumpyEmeans, Emeans, make_neo_blobs, primary_labels  # noqa: E402
 
 
@@ -12,6 +15,7 @@ def _x(n=12000, d=16, k=32, seed=0):
             + rng.standard_normal((n, d))).astype("f4")
 
 
+@needs_faiss
 def test_numpy_emeans_drop_in_matches_faiss_at_zero_overlap():
     from faiss.contrib.e_means import NumpyEmeans as Ref
     x = _x()
@@ -65,3 +69,15 @@ def test_emeans_numpy_input_falls_back_to_cpu():
     c1, l1 = Emeans(16, 32, nepochs=2, seed=1, alpha=0.1).train(x)
     c2, l2 = NumpyEmeans(16, 32, nepochs=2, seed=1, alpha=0.1).train(x)
     np.testing.assert_array_equal(l1, l2)
+
+
+def test_numpy_input_does_not_import_torch():
+    # importing torch next to faiss loads two OpenMP runtimes on macOS (crash)
+    import subprocess
+    import sys
+    code = ("import sys, numpy as np\n"
+            "from neo_e_means import Emeans\n"
+            "x = np.random.default_rng(0).standard_normal((2000, 8)).astype('f4')\n"
+            "Emeans(8, 4, nepochs=1, alpha=0.1, beta=0.01).train(x)\n"
+            "assert 'torch' not in sys.modules\n")
+    subprocess.run([sys.executable, "-c", code], check=True)

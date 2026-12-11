@@ -1,23 +1,33 @@
 # Changelog
 
-## Unreleased (all defaults unchanged)
+## 0.2.0 (2026-12-10; all defaults unchanged)
 
-- `threshold_lr="rm"`: Robbins–Monro step 1/(t+20)^0.7 for `assign_mode="threshold"`. The
-  default constant step (0.05) settles into a 2-cycle in log t2 for realistic batch sizes, biasing
-  training-time assignments (the returned budgets stay exact).
-- Research options: `secondary_weight` (float or `"likelihood"`), `overlap_exclusion`
-  (`"bimodal"`, `"penalty"`), `removal_cost="likelihood"`.
-- `make_overlap_blobs`: synthetic data with genuine multi-membership points.
+New:
 - `ghost_pairs(U, threshold=0.8)`: lists near-duplicate ("ghost") cluster pairs by membership
-  Jaccard.
+  Jaccard. The exact NEO budget can create such pairs on data that does not overlap.
 - `overlap="auto"` (experimental; default `"budget"` unchanged): after training, each row's
   extra memberships are decided by a per-cluster likelihood rule whose threshold is chosen
   without labels; α is a ceiling and the βn outliers are kept. With it, `secondary_weight`
-  defaults to 0 (otherwise still 1). `assign()` applies the trained rule to new rows. In our
-  benchmark: no ghosts, better on separated data, fewer memberships than the truth under heavy
-  overlap.
-- Fix (exclusion path only): exact finalization widens when the stored candidates cannot fill the
+  defaults to 0 (otherwise still 1). `assign()` / `assign_neo()` apply the trained rule to new
+  rows. In our benchmark: no ghosts, better on separated data, fewer memberships than the
+  truth under heavy overlap.
+- `make_overlap_blobs`: synthetic data with genuine multi-membership points.
+- Research options (opt-in): `secondary_weight` (float or `"likelihood"`), `overlap_exclusion`
+  (`"bimodal"`, `"penalty"`), `removal_cost="likelihood"`, and `threshold_lr="rm"`, a
+  Robbins–Monro step 1/(t+20)^0.7 for `assign_mode="threshold"` (the default constant step
+  0.05 settles into a 2-cycle in log t2 for realistic batch sizes, biasing training-time
+  assignments; the returned budgets stay exact).
+
+Fixes:
+- `Emeans.train` no longer imports torch for NumPy input. On macOS with faiss installed, that
+  import loaded a second OpenMP runtime and could crash.
+- Exclusion path only: exact finalization widens when the stored candidates cannot fill the
   budget; `overlap_exclusion` warns when the exact budget is infeasible.
+
+Tests and tooling:
+- The core and API tests run without faiss; only the faiss comparisons are skipped.
+- GitHub Actions: tests on Linux and macOS (Python 3.10 and 3.12, with and without faiss), and
+  a publish workflow for version tags (PyPI trusted publishing).
 
 ## 0.1.1
 

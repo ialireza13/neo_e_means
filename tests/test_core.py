@@ -9,8 +9,11 @@ from neo_e_means import (NeoEmeans, average_f1, estimate_alpha_beta, make_neo_bl
                         neo_assign_greedy, neo_kmeans, neo_objective, neo_select,
                         outlier_scores, threshold_select, topm_search)
 
-faiss = pytest.importorskip("faiss")
+import importlib.util
 import os
+
+needs_faiss = pytest.mark.skipif(importlib.util.find_spec("faiss") is None,
+                                 reason="faiss not installed (optional)")
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SYNTH2 = os.path.join(HERE, "external/neo-k-means/neo_k_means_vector/synth2.mat")
@@ -122,7 +125,7 @@ def test_neo_kmeans_monotone_and_feasible():
 
 
 def test_neo_kmeans_alpha_beta_zero_is_lloyd():
-    from sklearn.cluster import KMeans
+    KMeans = pytest.importorskip("sklearn.cluster").KMeans
     X, _, _, _ = make_neo_blobs(3000, 4, 6, alpha=0, beta=0, seed=4)
     init = X[:6].copy()
     C, U, _ = neo_kmeans(X, 6, 0, 0, init_centroids=init, max_iter=300)
@@ -138,6 +141,7 @@ def _blobs(n=20000, d=16, k=32, seed=0):
     return (rng.standard_normal((k, d)) * 3)[rng.integers(0, k, n)] + rng.standard_normal((n, d))
 
 
+@needs_faiss
 def test_reduces_to_e_means_without_revival():
     from faiss.contrib.e_means import NumpyEmeans
     x = _blobs().astype("f4")
@@ -151,6 +155,7 @@ def test_reduces_to_e_means_without_revival():
     np.testing.assert_allclose(c, c_ref, rtol=1e-5, atol=1e-5)
 
 
+@needs_faiss
 def test_reduces_to_e_means_with_cost_revival():
     """Drive faiss' NumpyEmeans batch API on the same batches; compare EMA state."""
     from faiss.contrib.e_means import NumpyEmeans
@@ -191,6 +196,7 @@ def test_neo_e_means_constraints_and_quality(mode):
         assert abs(h["assignments"] / 20000 - 1.15) < 0.03
 
 
+@needs_faiss
 def test_numpy_fallback_matches_faiss(monkeypatch):
     X, _, _, _ = make_neo_blobs(6000, 6, 12, alpha=0.1, beta=0.01, seed=8)
     a = NeoEmeans(6, 12, 0.1, 0.01, nepochs=2, seed=3).train(X)

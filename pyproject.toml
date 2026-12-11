@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "neo-e-means"
-version = "0.1.1"
+version = "0.2.0"
 description = "NEO-e-means: NEO-K-Means (non-exhaustive, overlapping k-means with outlier detection) trained with the e-means mini-batch EMA recipe; drop-in replacement for faiss e-means"
 readme = "README.md"
 license = "MIT"
