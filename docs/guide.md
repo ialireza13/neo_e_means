@@ -33,6 +33,10 @@ em = NumpyEmeans(d, k, nepochs=3, alpha=alpha, beta=beta)
 The estimate builds a dense n × k distance matrix, so run it on a random sample of rows when
 n × k is large.
 
+Treat this estimate with care. In our benchmarks it landed close to the right value on only
+3 of 9 datasets and was far off on several others (for example 58 where the true value was 1).
+When you do not know `alpha`, prefer giving a generous ceiling with `overlap="auto"` below.
+
 **Let the data decide the extra memberships.** With `overlap="auto"` (experimental),
 `alpha` becomes a ceiling: after training, each row joins further clusters only when a
 per-cluster likelihood rule says it fits them nearly as well as its nearest one. The rule's
@@ -48,6 +52,11 @@ Use `"auto"` when the clusters are expected to be mostly separate or when the du
 check below finds pairs. Keep the default `"budget"` when most points truly belong to
 several clusters: on heavily overlapping data `"auto"` assigns fewer memberships than the
 truth.
+
+When `alpha` is wrong by a factor of 4 in either direction, `"auto"` lost less F1 than the
+exact budget on 8 of 9 datasets in our benchmarks. On 1M Wikipedia passages with planted
+boilerplate, the exact budget split most boilerplate families into duplicate clusters while
+`"auto"` produced none.
 
 ## Checking for duplicate clusters
 
