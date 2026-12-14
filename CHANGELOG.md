@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased (all defaults unchanged)
+
+- `NeoEmeans(overlap="auto", overlap_rule="ratio")`: an alternative, scale-free rule for the
+  data-decided memberships. A row joins candidate j (and every nearer one) when
+  `||x - c_j|| / ||x - c_nearest|| <= 1 + eps` (Euclidean distances). `eps` is chosen without
+  labels from its own grid by the same reconstruction criterion; the alpha ceiling and the
+  5-membership cap apply as before. New `overlap_eps` fixes `eps`. `overlap_info` now also
+  records the `rule`. The default `overlap_rule="likelihood"` gives the same results as before.
+  `bench/overlap_rules.py` compares the two rules on `make_overlap_blobs`.
+
 ## 0.2.1 (2026-12-11; all defaults unchanged)
 
 - `max_points_per_centroid` must be a positive integer (0 and negative values now raise

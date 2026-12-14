@@ -123,3 +123,19 @@ def test_torch_invariants(case):
     assert np.isfinite(C).all()
     assert U.nnz == min(n + int(round(alpha * n)), n * k)
     assert (np.diff(U.indptr) == 0).sum() <= int(round(beta * n))
+
+
+def test_torch_ratio_rule_matches_numpy():
+    from neo_e_means import make_overlap_blobs
+    X, _, _, _ = make_overlap_blobs(6000, 8, 6, alpha=0.5, beta=0.0, nn_dist=6.0, seed=0)
+    kw = dict(nepochs=2, seed=1, overlap="auto", overlap_rule="ratio", overlap_eps=0.2)
+    a = NeoEmeans(8, 6, 1.0, 0.0, backend="numpy", **kw)
+    a.train(X, X[:6])
+    b = NeoEmeansTorch(8, 6, 1.0, 0.0, device="cpu", precision="fp32", **kw)
+    b.train(X, X[:6])
+    assert b.overlap_info["rule"] == "ratio"
+    # the same centroids and rows give the same memberships on both classes
+    b.centroids, b.U = a.centroids, a.U.copy()
+    b._apply_overlap(X)
+    assert (a.U != b.U).nnz == 0
+    assert (a.assign(X[:500]) != b.assign(X[:500])).nnz == 0

@@ -12,6 +12,11 @@ beta n outliers, then decides each row's extra memberships from the data:
   at most ``AUTO_MAX_MEMBERSHIPS`` clusters per row;
 * eps is chosen without labels from ``AUTO_EPS_GRID``: the value whose sets reconstruct the
   assigned rows best, sum ||x - mean(c_S)||^2 (the centroids do not depend on eps);
+* with ``overlap_rule="ratio"`` the likelihood margin is replaced by a scale-free distance
+  ratio: the row joins candidate j (and every nearer one) while
+  ||x - c_j|| / ||x - c_nearest|| <= 1 + eps (Euclidean distances, not squared; no per-cluster
+  variance is used). eps comes from ``AUTO_RATIO_EPS_GRID`` by the same reconstruction
+  criterion, or is fixed by the user (``overlap_eps``);
 * alpha is a ceiling: if more than round(alpha * n) extra memberships pass, the ones with the
   largest distance ratio d_j / d_nearest are dropped first (a row keeps a prefix of its set).
 
@@ -23,6 +28,8 @@ import scipy.sparse as sp
 from ._assign import topm_search
 
 AUTO_EPS_GRID = (0.0, 0.02, 0.05, 0.1, 0.2, 0.3, 0.5, 1.0)
+AUTO_RATIO_EPS_GRID = (0.0, 0.01, 0.02, 0.05, 0.1, 0.2, 0.3)
+AUTO_RULES = ("likelihood", "ratio")
 AUTO_CANDIDATES = 8
 AUTO_MAX_MEMBERSHIPS = 5
 
@@ -38,6 +45,15 @@ def _cluster_logvar(dist, idx, keep, k, d):
 def _sets(dist, idx, eps, logv, d, s_max):
     nll = dist / (2 * np.exp(logv[idx])) + 0.5 * d * logv[idx]
     ok = (nll - nll[:, :1]) <= eps * d
+    ok[:, s_max:] = False
+    ok = np.logical_and.accumulate(ok, axis=1)      # a prefix in distance order
+    return np.where(ok, idx, -1)
+
+
+def _ratio_sets(dist, idx, eps, s_max):
+    # dist holds squared distances; the rule is on Euclidean distances: d_j <= (1 + eps) d_0
+    d = np.sqrt(np.maximum(dist, 0.0).astype(np.float64))
+    ok = d <= (1.0 + eps) * d[:, :1]
     ok[:, s_max:] = False
     ok = np.logical_and.accumulate(ok, axis=1)      # a prefix in distance order
     return np.where(ok, idx, -1)
@@ -76,13 +92,18 @@ def _to_csr(S, k):
     return sp.csr_matrix((np.ones(r.size, bool), (r, S[r, c])), shape=(S.shape[0], k))
 
 
-def auto_overlap(x, centroids, keep, alpha, eps=None, logv=None, backend="auto"):
+def auto_overlap(x, centroids, keep, alpha, eps=None, logv=None, backend="auto",
+                 rule="likelihood"):
     """Data-decided memberships of x (n, d) to fixed centroids.
 
     keep : (n,) bool, rows that are not outliers. alpha : ceiling on the extra memberships
     per row (None = no ceiling). eps / logv : reuse the values of a trained model (both None:
-    estimate them from x). Returns (U (n, k) bool CSR, eps, logv).
+    estimate them from x; a fixed eps skips the grid search). rule : "likelihood" (default) or
+    "ratio" (distance ratio d_j / d_nearest <= 1 + eps; logv is unused and returned as None).
+    Returns (U (n, k) bool CSR, eps, logv).
     """
+    if rule not in AUTO_RULES:
+        raise ValueError("rule must be one of %s" % (AUTO_RULES,))
     x = np.ascontiguousarray(x, dtype=np.float32)
     C = np.asarray(centroids, dtype=np.float32)
     n, d = x.shape
@@ -91,13 +112,17 @@ def auto_overlap(x, centroids, keep, alpha, eps=None, logv=None, backend="auto")
     L = int(min(AUTO_CANDIDATES, k))
     s_max = int(min(AUTO_MAX_MEMBERSHIPS, L))
     dist, idx = topm_search(x, C, L, backend=backend)
-    if logv is None:
+    if rule == "ratio":
+        logv = None
+    elif logv is None:
         logv = _cluster_logvar(dist, idx, keep, k, d) if keep.any() else np.zeros(k)
     n_extra = None if alpha is None else int(round(alpha * n))
-    grid = AUTO_EPS_GRID if eps is None else (float(eps),)
+    default_grid = AUTO_RATIO_EPS_GRID if rule == "ratio" else AUTO_EPS_GRID
+    grid = default_grid if eps is None else (float(eps),)
     best = None
     for e in grid:
-        S = _sets(dist, idx, e, logv, d, s_max)
+        S = (_ratio_sets(dist, idx, e, s_max) if rule == "ratio"
+             else _sets(dist, idx, e, logv, d, s_max))
         if n_extra is not None:
             S = _cap(S, dist, n_extra)
         S[~keep] = -1
