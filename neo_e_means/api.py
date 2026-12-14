@@ -122,11 +122,15 @@ class _Compat:
             self.outliers[np.setdiff1d(np.arange(n), keep)] = False
         return C, labels
 
-    def assign_neo(self, x, alpha=None, beta=None):
+    def assign_neo(self, x, alpha=None, beta=None, max_extra_share=None):
         """Exact NEO memberships (n, k) CSR of x with the trained centroids. With
         overlap="auto" the trained data-decided rule is applied instead (alpha is a
-        ceiling, the beta outliers stay exact)."""
-        return self.model.assign(np.asarray(x, dtype=np.float32), alpha, beta)
+        ceiling, the beta outliers stay exact, and ``max_extra_share`` defaults to the
+        trained value)."""
+        if max_extra_share is None:
+            return self.model.assign(np.asarray(x, dtype=np.float32), alpha, beta)
+        return self.model.assign(np.asarray(x, dtype=np.float32), alpha, beta,
+                                 max_extra_share=max_extra_share)
 
 
 class NumpyEmeans(_Compat):
@@ -168,8 +172,8 @@ class NumpyEmeans(_Compat):
     assignment_chunk_size, verbose
         Accepted for faiss compatibility.
     **neo_kwargs
-        Any ``NeoEmeans`` option, e.g. ``overlap``, ``m``, ``assign_mode``,
-        ``refine_iters``.
+        Any ``NeoEmeans`` option, e.g. ``overlap``, ``max_extra_share``, ``m``,
+        ``assign_mode``, ``refine_iters``.
 
     Attributes
     ----------
@@ -272,7 +276,8 @@ class Emeans(_Compat):
             out_i.append(i)
         return torch.cat(out_d), torch.cat(out_i)
 
-    def assign_neo(self, x, alpha=None, beta=None):
+    def assign_neo(self, x, alpha=None, beta=None, max_extra_share=None):
         if hasattr(x, "detach"):
             x = x.detach().float().cpu().numpy()
-        return self.model.assign(np.asarray(x, dtype=np.float32), alpha, beta)
+        return self.model.assign(np.asarray(x, dtype=np.float32), alpha, beta,
+                                 max_extra_share=max_extra_share)
