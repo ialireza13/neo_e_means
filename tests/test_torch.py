@@ -123,3 +123,26 @@ def test_torch_invariants(case):
     assert np.isfinite(C).all()
     assert U.nnz == min(n + int(round(alpha * n)), n * k)
     assert (np.diff(U.indptr) == 0).sum() <= int(round(beta * n))
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_torch_max_extra_share(device):
+    from neo_e_means import make_overlap_blobs
+    X, _, _, _ = make_overlap_blobs(6000, 8, 6, alpha=0.6, beta=0.01, nn_dist=5.0, seed=4)
+    kw = dict(nepochs=2, seed=1, overlap="auto")
+    free = NeoEmeansTorch(8, 6, 0.6, 0.01, device=device, precision="fp32", **kw)
+    free.train(X)
+    capped = NeoEmeansTorch(8, 6, 0.6, 0.01, device=device, precision="fp32",
+                            max_extra_share=0.05, **kw)
+    _, U = capped.train(X)
+    epc = capped.overlap_info["extra_per_cluster"]
+    assert epc.sum() == U.nnz - (6000 - 60)
+    assert epc.sum() <= 0.05 * 6000
+    # same rule as the NumPy path on the same centroids
+    from neo_e_means._overlap import auto_overlap
+    keep = np.diff(U.indptr) > 0
+    Un, _, _ = auto_overlap(X, capped.centroids, keep, 0.6, max_extra_share=0.05)
+    assert (Un != U).nnz == 0
+    V = capped.assign(X[:1000])
+    assert V.shape == (1000, 6)
+    assert capped.assign(X[:1000], max_extra_share=0.0).nnz <= 1000

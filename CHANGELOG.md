@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased (defaults unchanged)
+
+- `max_extra_share` (default `None`: results unchanged), for `overlap="auto"`: no cluster
+  receives more than `max_extra_share * size` extra memberships, so tight, repetitive
+  clusters cannot take the whole `alpha` ceiling. The worst distance-ratio extras are dropped
+  first and a row keeps a prefix of its set. `assign` / `assign_neo` accept it too (default:
+  the trained value). `overlap="budget"` is unaffected and raises if the option is given.
+- `overlap_info["extra_per_cluster"]` (always, with `overlap="auto"`): extra memberships
+  received by each cluster.
+
 ## 0.2.1 (2026-12-11; all defaults unchanged)
 
 - `max_points_per_centroid` must be a positive integer (0 and negative values now raise

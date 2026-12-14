@@ -507,6 +507,16 @@ class NeoEmeans:
         ("ghost") clusters. It suits separated or lightly overlapping data; with
         heavy overlap it tends to assign fewer memberships than the truth. See
         ``neo_e_means._overlap`` and ``ghost_pairs``.
+    max_extra_share : None (default) or a float >= 0. Only with ``overlap="auto"``:
+        no cluster may receive more than ``max_extra_share * size`` extra
+        memberships, where size is the number of non-outlier rows whose nearest
+        centroid it is. Within a cluster the extras with the largest distance
+        ratio are dropped first and a row keeps a prefix of its set (so a
+        cluster can end up below its cap). It stops tight, repetitive clusters
+        from using the alpha ceiling while diffuse ones get none. None leaves the
+        results unchanged. It does not apply to ``overlap="budget"`` (the exact
+        budget is global); passing it there raises ``ValueError``. New rows
+        (``assign``) follow the same cap, with sizes taken from those rows.
     overlap_exclusion : None, "bimodal" or "penalty" (see ``overlap_adjust``):
         restrict secondary memberships to centroids that are distinct from the
         row's primary centroid (more than 2 s apart, s the per-dimension
@@ -524,9 +534,19 @@ class NeoEmeans:
                  threshold_lr=0.05, adaptive_m=False, saturation_tol=0.01,
                  removal_cost="auto", secondary_weight=None, overlap_exclusion=None,
                  exclusion_strength=1.0,
-                 backend="auto", seed=1234, verbose=False, overlap="budget"):
+                 backend="auto", seed=1234, verbose=False, overlap="budget",
+                 max_extra_share=None):
         if overlap not in ("budget", "auto"):
             raise ValueError("overlap must be 'budget' or 'auto'")
+        if max_extra_share is not None:
+            if isinstance(max_extra_share, (bool, np.bool_)) or not np.isfinite(
+                    float(max_extra_share)) or float(max_extra_share) < 0:
+                raise ValueError("max_extra_share must be None or a finite number >= 0")
+            if overlap != "auto":
+                raise ValueError("max_extra_share needs overlap='auto' (the budget mode "
+                                 "makes exactly round(alpha * n) extra memberships)")
+            max_extra_share = float(max_extra_share)
+        self.max_extra_share = max_extra_share
         self.overlap = overlap
         if secondary_weight is None:
             secondary_weight = 0.0 if overlap == "auto" else 1.0
@@ -580,10 +600,13 @@ class NeoEmeans:
         from ._overlap import auto_overlap
         keep = np.diff(self.U.indptr) > 0          # keep NEO's beta n outliers
         backend = self.backend if self.backend in ("numpy", "faiss") else "auto"
-        self.U, eps, logv = auto_overlap(x, self.centroids, keep, self.alpha, backend=backend)
+        info = {}
+        self.U, eps, logv = auto_overlap(x, self.centroids, keep, self.alpha, backend=backend,
+                                         max_extra_share=self.max_extra_share, info=info)
         self._auto_logv = logv
         n = x.shape[0]
-        self.overlap_info = dict(eps=eps, extra_per_row=(self.U.nnz - int(keep.sum())) / n)
+        self.overlap_info = dict(eps=eps, extra_per_row=(self.U.nnz - int(keep.sum())) / n,
+                                 extra_per_cluster=info["extra_per_cluster"])
 
     # -- assignment ---------------------------------------------------------
 
@@ -863,7 +886,7 @@ class NeoEmeans:
         self.train_time = time.perf_counter() - t0
         return self.centroids, self.U
 
-    def _assign_auto(self, x, alpha, beta, backend):
+    def _assign_auto(self, x, alpha, beta, backend, max_extra_share=None):
         """overlap="auto" on new rows: exact beta outliers, then the trained rule."""
         from ._overlap import auto_overlap
         from .neo_kmeans import neo_assign
@@ -871,15 +894,18 @@ class NeoEmeans:
         U0 = neo_assign(x, self.centroids, 0.0, self.beta if beta is None else beta, m=1,
                         backend=backend)
         keep = np.diff(U0.indptr) > 0
+        share = self.max_extra_share if max_extra_share is None else float(max_extra_share)
         U, _, _ = auto_overlap(x, self.centroids, keep, self.alpha if alpha is None else alpha,
-                               eps=self.overlap_info["eps"], logv=self._auto_logv)
+                               eps=self.overlap_info["eps"], logv=self._auto_logv,
+                               max_extra_share=share)
         return U
 
-    def assign(self, x, alpha=None, beta=None):
+    def assign(self, x, alpha=None, beta=None, max_extra_share=None):
         """Exact NEO assignment of x to the trained centroids (with overlap="auto": the
-        trained data-decided rule, alpha as a ceiling)."""
+        trained data-decided rule, alpha as a ceiling, ``max_extra_share`` the trained
+        value unless given)."""
         from .neo_kmeans import neo_assign
         if self.overlap == "auto" and self.overlap_info is not None:
-            return self._assign_auto(x, alpha, beta, self.backend)
+            return self._assign_auto(x, alpha, beta, self.backend, max_extra_share)
         return neo_assign(x, self.centroids, self.alpha if alpha is None else alpha,
                           self.beta if beta is None else beta, m=self.m, backend=self.backend)

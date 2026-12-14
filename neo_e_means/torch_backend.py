@@ -490,12 +490,12 @@ class NeoEmeansTorch(NeoEmeans):
         self.train_time = time.perf_counter() - t0
         return self.centroids, self.U
 
-    def assign(self, x, alpha=None, beta=None):
+    def assign(self, x, alpha=None, beta=None, max_extra_share=None):
         from .neo_kmeans import neo_assign
         if hasattr(x, "detach"):
             x = x.detach().float().cpu().numpy()
         if self.overlap == "auto" and self.overlap_info is not None:
-            return self._assign_auto(x, alpha, beta, "auto")
+            return self._assign_auto(x, alpha, beta, "auto", max_extra_share)
         return neo_assign(np.asarray(x, dtype=np.float32), self.centroids,
                           self.alpha if alpha is None else alpha,
                           self.beta if beta is None else beta, m=self.m, backend="torch",

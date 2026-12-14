@@ -48,6 +48,19 @@ em.train(x)
 em.model.overlap_info      # chosen threshold and extra memberships per row
 ```
 
+`overlap_info["extra_per_cluster"]` lists how many extra memberships each cluster received.
+If a few tight, repetitive clusters take most of the ceiling while diffuse clusters get
+none, pass `max_extra_share` (default `None`: no cap). No cluster then receives more than
+`max_extra_share * size` extra members, where `size` is the number of non-outlier rows whose
+nearest centroid it is; the extras with the largest distance ratio are dropped first and
+each row keeps a prefix of its set. `assign_neo` applies the same cap to new rows (with sizes
+taken from those rows). The cap is only for `overlap="auto"`: the exact `"budget"` mode
+hands out exactly `round(alpha * n)` extras and is unaffected (the option raises there).
+
+```python
+em = NumpyEmeans(d, k, nepochs=3, alpha=0.5, beta=0.01, overlap="auto", max_extra_share=0.2)
+```
+
 Use `"auto"` when the clusters are expected to be mostly separate or when the duplicate
 check below finds pairs. Keep the default `"budget"` when most points truly belong to
 several clusters: on heavily overlapping data `"auto"` assigns fewer memberships than the

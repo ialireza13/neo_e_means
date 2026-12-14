@@ -13,7 +13,10 @@ beta n outliers, then decides each row's extra memberships from the data:
 * eps is chosen without labels from ``AUTO_EPS_GRID``: the value whose sets reconstruct the
   assigned rows best, sum ||x - mean(c_S)||^2 (the centroids do not depend on eps);
 * alpha is a ceiling: if more than round(alpha * n) extra memberships pass, the ones with the
-  largest distance ratio d_j / d_nearest are dropped first (a row keeps a prefix of its set).
+  largest distance ratio d_j / d_nearest are dropped first (a row keeps a prefix of its set);
+* optionally (``max_extra_share``), no cluster receives more than max_extra_share * its size
+  extra members, so that tight, repetitive clusters cannot use the whole alpha budget while
+  diffuse ones get none (see ``_fair_share``).
 
 """
 
@@ -59,6 +62,45 @@ def _cap(S, dist, n_extra):
     return S
 
 
+def _fair_share(S, dist, keep, share, k):
+    """Per-cluster cap on the extra members a cluster may receive.
+
+    A cluster of size s (rows of ``keep`` whose nearest centroid it is) receives at most
+    floor(share * s) extra members. Within a cluster the extras with the largest distance
+    ratio d_j / d_nearest are dropped first. A row's set stays a prefix in distance order:
+    it is cut at its first dropped extra (so a cluster can end up below its cap).
+    """
+    extra = (S[:, 1:] >= 0) & keep[:, None]
+    if not extra.any():
+        return S
+    p = S[:, 0]
+    size = np.bincount(p[keep], minlength=k)
+    cap = np.floor(share * size + 1e-9).astype(np.int64)
+    r, t = np.nonzero(extra)
+    rcv = S[r, t + 1]
+    ratio = dist[r, t + 1] / np.maximum(dist[r, 0], 1e-12)
+    order = np.lexsort((ratio, rcv))                     # by receiver, smallest ratio first
+    rcv_s = rcv[order]
+    first = np.searchsorted(rcv_s, rcv_s, side="left")
+    rank = np.arange(rcv_s.size) - first
+    drop = np.zeros(rcv.size, bool)
+    drop[order] = rank >= cap[rcv_s]
+    if not drop.any():
+        return S
+    cut = np.full(S.shape[0], S.shape[1], dtype=np.int64)     # first dropped column per row
+    np.minimum.at(cut, r[drop], t[drop] + 1)
+    S = S.copy()
+    S[np.arange(S.shape[1])[None, :] >= cut[:, None]] = -1
+    return S
+
+
+def extra_per_cluster(S, keep, k):
+    """Extra memberships (all but a row's nearest centroid) each cluster received, (k,) ints."""
+    r, c = np.nonzero(S[:, 1:] >= 0)
+    r_keep = keep[r]
+    return np.bincount(S[r[r_keep], c[r_keep] + 1], minlength=k).astype(np.int64)
+
+
 def _set_cost(x, C, S):
     ok = S >= 0
     size = np.maximum(ok.sum(1), 1)
@@ -76,12 +118,17 @@ def _to_csr(S, k):
     return sp.csr_matrix((np.ones(r.size, bool), (r, S[r, c])), shape=(S.shape[0], k))
 
 
-def auto_overlap(x, centroids, keep, alpha, eps=None, logv=None, backend="auto"):
+def auto_overlap(x, centroids, keep, alpha, eps=None, logv=None, backend="auto",
+                 max_extra_share=None, info=None):
     """Data-decided memberships of x (n, d) to fixed centroids.
 
     keep : (n,) bool, rows that are not outliers. alpha : ceiling on the extra memberships
     per row (None = no ceiling). eps / logv : reuse the values of a trained model (both None:
-    estimate them from x). Returns (U (n, k) bool CSR, eps, logv).
+    estimate them from x). max_extra_share : None (default, no cap) or a number >= 0: no
+    cluster receives more than max_extra_share * its size extra members (size = rows of
+    ``keep`` whose nearest centroid it is), applied before the alpha ceiling. info : an
+    optional dict, filled with ``extra_per_cluster`` (k,). Returns (U (n, k) bool CSR,
+    eps, logv).
     """
     x = np.ascontiguousarray(x, dtype=np.float32)
     C = np.asarray(centroids, dtype=np.float32)
@@ -98,6 +145,8 @@ def auto_overlap(x, centroids, keep, alpha, eps=None, logv=None, backend="auto")
     best = None
     for e in grid:
         S = _sets(dist, idx, e, logv, d, s_max)
+        if max_extra_share is not None:
+            S = _fair_share(S, dist, keep, float(max_extra_share), k)
         if n_extra is not None:
             S = _cap(S, dist, n_extra)
         S[~keep] = -1
@@ -108,4 +157,6 @@ def auto_overlap(x, centroids, keep, alpha, eps=None, logv=None, backend="auto")
         if best is None or err < best[0]:
             best = (err, e, S)
     _, e, S = best
+    if info is not None:
+        info["extra_per_cluster"] = extra_per_cluster(S, keep, k)
     return _to_csr(S, k), float(e), logv
