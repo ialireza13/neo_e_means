@@ -73,6 +73,27 @@ if len(pairs):
     print(len(pairs), "near-duplicate cluster pairs; try overlap='auto' or a smaller alpha")
 ```
 
+### Keeping centroids apart during training
+
+`min_separation=f` (default `None`, no change) is an opt-in guard that works while training.
+It runs with the revival check (every few updates, not in the last epoch). A pair of
+centroids is too close when `|c_i - c_j| <= f * s_ij`, with
+`s_ij = sqrt((s_i^2 + s_j^2) / 2)` and `s_i^2` the per-dimension within-cluster variance of
+centroid `i`, so `f` is a separation in within-cluster standard deviations (2 is the point
+where two equal Gaussians stop being bimodal). The lighter centroid of each too-close pair
+is freed and re-seeded as a split of a donor picked by the revival rule (`revival="cost"` or
+`"mass"`; it is an error with `revival=None`), so `k` stays the same.
+
+```python
+em = Emeans(d, k, alpha=0.2, min_separation=1.5)
+```
+
+Use a modest `f` (1 to 2). A floor above the real separation of the clusters, or a `k` larger
+than the number of distinct clusters, keeps re-seeding centroids. The final means are still
+taken over the exact NEO budget, so a large `alpha` on data that do not overlap can bring
+duplicates back after training: check with `ghost_pairs`, and see `overlap="auto"`.
+`em.model.n_separated` counts the centroids re-seeded by the guard.
+
 ## Outliers and labels
 
 - `labels` (returned by `train`) is each row's nearest *assigned* centroid, or -1 for an
