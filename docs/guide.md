@@ -48,6 +48,12 @@ em.train(x)
 em.model.overlap_info      # chosen threshold and extra memberships per row
 ```
 
+A simpler, scale-free alternative is `overlap_rule="ratio"`: a row joins a cluster (and every
+nearer one) when its Euclidean distance to it is at most `1 + eps` times its distance to its
+nearest centroid. `eps` is picked without labels from its own grid, or fixed with
+`overlap_eps=...` (which also fixes the likelihood rule's threshold). The default is
+`overlap_rule="likelihood"`, unchanged. `overlap_info` records the rule and the `eps` used.
+
 Use `"auto"` when the clusters are expected to be mostly separate or when the duplicate
 check below finds pairs. Keep the default `"budget"` when most points truly belong to
 several clusters: on heavily overlapping data `"auto"` assigns fewer memberships than the

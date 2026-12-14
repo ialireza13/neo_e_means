@@ -507,6 +507,16 @@ class NeoEmeans:
         ("ghost") clusters. It suits separated or lightly overlapping data; with
         heavy overlap it tends to assign fewer memberships than the truth. See
         ``neo_e_means._overlap`` and ``ghost_pairs``.
+    overlap_rule : "likelihood" (default) or "ratio"; only used with
+        ``overlap="auto"``. "likelihood" is the per-cluster Gaussian margin
+        described above. "ratio" is a simpler, scale-free rule: a row joins
+        candidate j (and every nearer candidate) when
+        ``||x - c_j|| / ||x - c_nearest|| <= 1 + eps``, with Euclidean (not
+        squared) distances. Both rules keep the same candidates, the same cap of
+        5 memberships per row and the alpha ceiling.
+    overlap_eps : None (default) or a float >= 0; only used with
+        ``overlap="auto"``. None picks eps without labels from the rule's own
+        grid by reconstruction error; a float fixes it.
     overlap_exclusion : None, "bimodal" or "penalty" (see ``overlap_adjust``):
         restrict secondary memberships to centroids that are distinct from the
         row's primary centroid (more than 2 s apart, s the per-dimension
@@ -524,10 +534,17 @@ class NeoEmeans:
                  threshold_lr=0.05, adaptive_m=False, saturation_tol=0.01,
                  removal_cost="auto", secondary_weight=None, overlap_exclusion=None,
                  exclusion_strength=1.0,
-                 backend="auto", seed=1234, verbose=False, overlap="budget"):
+                 backend="auto", seed=1234, verbose=False, overlap="budget",
+                 overlap_rule="likelihood", overlap_eps=None):
         if overlap not in ("budget", "auto"):
             raise ValueError("overlap must be 'budget' or 'auto'")
         self.overlap = overlap
+        if overlap_rule not in ("likelihood", "ratio"):
+            raise ValueError("overlap_rule must be 'likelihood' or 'ratio'")
+        if overlap_eps is not None and not (np.isfinite(overlap_eps) and overlap_eps >= 0):
+            raise ValueError("overlap_eps must be None or a finite number >= 0")
+        self.overlap_rule = overlap_rule
+        self.overlap_eps = None if overlap_eps is None else float(overlap_eps)
         if secondary_weight is None:
             secondary_weight = 0.0 if overlap == "auto" else 1.0
         if assign_mode not in ("batch", "threshold"):
@@ -580,10 +597,12 @@ class NeoEmeans:
         from ._overlap import auto_overlap
         keep = np.diff(self.U.indptr) > 0          # keep NEO's beta n outliers
         backend = self.backend if self.backend in ("numpy", "faiss") else "auto"
-        self.U, eps, logv = auto_overlap(x, self.centroids, keep, self.alpha, backend=backend)
+        self.U, eps, logv = auto_overlap(x, self.centroids, keep, self.alpha, eps=self.overlap_eps,
+                                         backend=backend, rule=self.overlap_rule)
         self._auto_logv = logv
         n = x.shape[0]
-        self.overlap_info = dict(eps=eps, extra_per_row=(self.U.nnz - int(keep.sum())) / n)
+        self.overlap_info = dict(rule=self.overlap_rule, eps=eps,
+                                 extra_per_row=(self.U.nnz - int(keep.sum())) / n)
 
     # -- assignment ---------------------------------------------------------
 
@@ -872,7 +891,8 @@ class NeoEmeans:
                         backend=backend)
         keep = np.diff(U0.indptr) > 0
         U, _, _ = auto_overlap(x, self.centroids, keep, self.alpha if alpha is None else alpha,
-                               eps=self.overlap_info["eps"], logv=self._auto_logv)
+                               eps=self.overlap_info["eps"], logv=self._auto_logv,
+                               rule=self.overlap_info["rule"])
         return U
 
     def assign(self, x, alpha=None, beta=None):
