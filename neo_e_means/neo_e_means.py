@@ -466,12 +466,14 @@ def choose_mass_splits(usage, tau, k, rng):
 def close_centroid_pairs(centroids, spread2, min_separation, chunk=1024):
     """Centroid pairs closer than the minimum-separation floor.
 
-    The floor for a pair (i, j) is ``min_separation * s_ij`` with
-    ``s_ij = sqrt((s_i^2 + s_j^2) / 2)``, where ``s_i^2`` is the per-dimension
-    within-cluster variance ``spread2[i]``. Equivalently the pair is flagged when
-    ``|c_i - c_j|^2 <= min_separation^2 * (s_i^2 + s_j^2) / 2``. This is the
-    separation in units of within-cluster standard deviations (the same scale as the
-    "2 s" rule of ``overlap_adjust``).
+    The floor for a pair (i, j) is ``min_separation * r_ij`` with
+    ``r_ij = sqrt(d * (s_i^2 + s_j^2) / 2)``, where ``s_i^2`` is the per-dimension
+    within-cluster variance ``spread2[i]`` and ``d`` the dimension. ``sqrt(d) * s_i`` is
+    the RMS distance of a cluster's members to its centre, so ``min_separation`` is the
+    centre-to-centre distance in units of the typical cluster radius. Equivalently the
+    pair is flagged when
+    ``|c_i - c_j|^2 <= min_separation^2 * d * (s_i^2 + s_j^2) / 2``. Unlike a floor in
+    per-dimension standard deviations, one value means the same thing in any dimension.
 
     Returns (i, j, ratio) with i < j and ratio = |c_i - c_j|^2 / floor^2 <= 1, sorted
     by ratio (closest first).
@@ -484,7 +486,7 @@ def close_centroid_pairs(centroids, spread2, min_separation, chunk=1024):
     for b in range(0, k, chunk):
         e = min(b + chunk, k)
         gap2 = np.maximum(cn[b:e, None] + cn[None, :] - 2.0 * (C[b:e] @ C.T), 0.0)
-        floor2 = (min_separation ** 2) * 0.5 * (s2[b:e, None] + s2[None, :])
+        floor2 = (min_separation ** 2) * C.shape[1] * 0.5 * (s2[b:e, None] + s2[None, :])
         bad = gap2 <= floor2
         bad &= np.arange(k)[None, :] > np.arange(b, e)[:, None]  # i < j, no diagonal
         ii, jj = np.nonzero(bad)
@@ -577,10 +579,13 @@ class NeoEmeans:
         against duplicate ("ghost") centroids, checked with the revival (every
         ``CHECK_UNUSED_EVERY`` updates, and not in the last epoch unless
         ``revive_last_epoch``). Two centroids i, j are too close when
-        ``|c_i - c_j| <= min_separation * s_ij``, ``s_ij = sqrt((s_i^2 + s_j^2) / 2)``,
-        s_i^2 the per-dimension within-cluster variance (see ``spread2``): the
-        separation in within-cluster standard deviations (2 is the bimodality limit of
-        two equal Gaussians). The lighter centroid (lower mass) of each close pair is
+        ``|c_i - c_j| <= min_separation * r_ij``, ``r_ij = sqrt(d * (s_i^2 + s_j^2) / 2)``,
+        s_i^2 the per-dimension within-cluster variance (see ``spread2``), d the
+        dimension: the separation in units of the typical cluster radius (``sqrt(d) * s``
+        is the RMS distance of members to their centre), so one value works in any
+        dimension. Start around 0.3 to 0.5 and watch ``n_separated``: a floor above the
+        real separation re-seeds centroids over and over. The lighter centroid
+        (lower mass) of each close pair is
         freed and re-seeded as a split of a donor picked by the revival rule, so k is
         unchanged. Needs ``revival`` "cost" or "mass".
     removal_cost : "auto" (default), "neo" (overlap-aware, see

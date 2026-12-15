@@ -11,7 +11,7 @@ def _blobs():
 
 
 def _close_pairs(C, U, X, floor):
-    """Centroid pairs closer than ``floor`` within-cluster std, spread from the memberships."""
+    """Centroid pairs closer than ``floor`` cluster radii, spread from the memberships."""
     Uc = U.tocsc()
     s2 = np.array([((X[Uc[:, j].indices] - C[j]) ** 2).sum(1).mean() / X.shape[1]
                    if Uc[:, j].nnz else 0.0 for j in range(len(C))])
@@ -63,12 +63,12 @@ def test_guard_reduces_close_pairs_mass_revival():
         kw = dict(seed=seed, revival="mass", nepochs=6)
         plain = NeoEmeans(16, 8, 0.2, 0.01, **kw)
         C, U = plain.train(X, C0)
-        before += _close_pairs(C, U, X, 1.5)
+        before += _close_pairs(C, U, X, 0.375)
         ghosts_before += len(ghost_pairs(U)[0])
-        guarded = NeoEmeans(16, 8, 0.2, 0.01, min_separation=1.5, **kw)
+        guarded = NeoEmeans(16, 8, 0.2, 0.01, min_separation=0.375, **kw)
         C, U = guarded.train(X, C0)
         assert C.shape == (8, 16) and np.isfinite(C).all()
-        after += _close_pairs(C, U, X, 1.5)
+        after += _close_pairs(C, U, X, 0.375)
         ghosts_after += len(ghost_pairs(U)[0])
         separated += guarded.n_separated
     assert before >= 6 and separated > 0
@@ -78,11 +78,11 @@ def test_guard_reduces_close_pairs_mass_revival():
 @pytest.mark.parametrize("revival", ["cost", "mass"])
 def test_guard_runs_and_keeps_k(revival):
     X = _blobs()
-    m = NeoEmeans(16, 8, 0.2, 0.01, seed=0, revival=revival, nepochs=6, min_separation=3.0)
+    m = NeoEmeans(16, 8, 0.2, 0.01, seed=0, revival=revival, nepochs=6, min_separation=0.75)
     C, U = m.train(X)
     assert C.shape == (8, 16) and np.isfinite(C).all() and U.shape == (len(X), 8)
     assert m.n_separated > 0 and m.n_splits >= m.n_separated
-    plain = NeoEmeans(16, 8, seed=0, revival=revival, nepochs=3, min_separation=1.0)
+    plain = NeoEmeans(16, 8, seed=0, revival=revival, nepochs=3, min_separation=0.25)
     plain.train(X)  # alpha = beta = 0 fast path tracks the spread too
     assert plain._D1n.sum() > 0
 
@@ -111,11 +111,27 @@ def test_choose_separation_splits(revival):
 
 
 def test_floor_definition():
-    # |ci - cj| <= f * sqrt((si^2 + sj^2) / 2): here s^2 = (1 + 7) / 2 = 4, so s = 2
-    C = np.array([[0.0, 0.0], [6.0, 0.0]])
+    # |ci - cj| <= f * sqrt(d * (si^2 + sj^2) / 2), in units of the cluster radius.
+    # d = 4, s^2 = (1 + 7) / 2 = 4, radius = sqrt(4 * 4) = 4, distance 6 -> f = 1.5
+    C = np.array([[0.0, 0.0, 0.0, 0.0], [6.0, 0.0, 0.0, 0.0]])
     s2 = np.array([1.0, 7.0])
-    assert len(close_centroid_pairs(C, s2, 3.0)[0]) == 1    # 6 <= 3 * 2
-    assert len(close_centroid_pairs(C, s2, 2.99)[0]) == 0
+    assert len(close_centroid_pairs(C, s2, 1.5)[0]) == 1    # 6 <= 1.5 * 4
+    assert len(close_centroid_pairs(C, s2, 1.49)[0]) == 0
+
+
+def test_floor_is_dimension_free():
+    # the same geometry padded with zero dimensions: the floor must not move (radius uses d)
+    rng = np.random.RandomState(0)
+    for d in (4, 64, 1024):
+        base = rng.randn(2, d)
+        base /= np.linalg.norm(base, axis=1, keepdims=True)
+        C = np.stack([base[0], base[0] + 0.3 * base[1]])
+        s = 0.5 / np.sqrt(d)                      # members sit 0.5 from their centre in any d
+        s2 = np.full(2, s * s)
+        dist = np.linalg.norm(C[0] - C[1])
+        f_edge = dist / 0.5                       # radius 0.5
+        assert len(close_centroid_pairs(C, s2, f_edge * 1.001)[0]) == 1
+        assert len(close_centroid_pairs(C, s2, f_edge * 0.999)[0]) == 0
 
 
 def test_emeans_wrapper_passes_option():
