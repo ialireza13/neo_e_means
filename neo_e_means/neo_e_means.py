@@ -40,6 +40,7 @@ the e-means laws with n = number of rows.
 """
 
 import math
+import numbers
 import time
 
 import numpy as np
@@ -50,7 +51,8 @@ from ._assign import faiss, neo_select, stochastic_round, threshold_select, topm
 from .neo_kmeans import cluster_means
 
 __all__ = ["NeoEmeans", "default_m", "exact_global_select", "choose_cost_splits",
-           "choose_mass_splits", "split_offsets", "overlap_adjust", "weighted_means",
+           "choose_mass_splits", "choose_separation_splits", "close_centroid_pairs",
+           "split_offsets", "overlap_adjust", "weighted_means",
            "split_primary"]
 
 
@@ -271,6 +273,14 @@ def overlap_adjust(dist, idx, centroids, spread2, mode, strength=1.0, chunk=1638
     return out
 
 
+def spread2_from(D1, D1n, d):
+    """Per-dimension within-cluster variance from EMA sums of primary d1 and counts."""
+    ok = D1n > 1e-12
+    glob = D1[ok].sum() / max(D1n[ok].sum(), 1e-12) if ok.any() else 0.0
+    s = np.where(ok, D1 / np.where(ok, D1n, 1.0), glob)
+    return (s / d).astype(np.float32)
+
+
 def _check_input(x, d, k):
     if x.ndim != 2 or x.shape[1] != d:
         raise ValueError("x must have shape (n, %d), got %s" % (d, tuple(x.shape)))
@@ -453,6 +463,86 @@ def choose_mass_splits(usage, tau, k, rng):
     return np.argsort(keys)[-nsplit:][::-1], np.flatnonzero(unused)[:nsplit]
 
 
+def close_centroid_pairs(centroids, spread2, min_separation, chunk=1024):
+    """Centroid pairs closer than the minimum-separation floor.
+
+    The floor for a pair (i, j) is ``min_separation * r_ij`` with
+    ``r_ij = sqrt(d * (s_i^2 + s_j^2) / 2)``, where ``s_i^2`` is the per-dimension
+    within-cluster variance ``spread2[i]`` and ``d`` the dimension. ``sqrt(d) * s_i`` is
+    the RMS distance of a cluster's members to its centre, so ``min_separation`` is the
+    centre-to-centre distance in units of the typical cluster radius. Equivalently the
+    pair is flagged when
+    ``|c_i - c_j|^2 <= min_separation^2 * d * (s_i^2 + s_j^2) / 2``. Unlike a floor in
+    per-dimension standard deviations, one value means the same thing in any dimension.
+
+    Returns (i, j, ratio) with i < j and ratio = |c_i - c_j|^2 / floor^2 <= 1, sorted
+    by ratio (closest first).
+    """
+    C = np.asarray(centroids, dtype=np.float64)
+    s2 = np.asarray(spread2, dtype=np.float64)
+    k = len(C)
+    cn = np.einsum("ij,ij->i", C, C)
+    out_i, out_j, out_r = [], [], []
+    for b in range(0, k, chunk):
+        e = min(b + chunk, k)
+        gap2 = np.maximum(cn[b:e, None] + cn[None, :] - 2.0 * (C[b:e] @ C.T), 0.0)
+        floor2 = (min_separation ** 2) * C.shape[1] * 0.5 * (s2[b:e, None] + s2[None, :])
+        bad = gap2 <= floor2
+        bad &= np.arange(k)[None, :] > np.arange(b, e)[:, None]  # i < j, no diagonal
+        ii, jj = np.nonzero(bad)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            r = np.where(floor2[ii, jj] > 0, gap2[ii, jj] / floor2[ii, jj], 0.0)
+        out_i.append(ii + b)
+        out_j.append(jj)
+        out_r.append(r)
+    i, j, r = (np.concatenate(a) for a in (out_i, out_j, out_r))
+    order = np.argsort(r, kind="stable")
+    return i[order].astype(np.int64), j[order].astype(np.int64), r[order]
+
+
+def choose_separation_splits(centroids, usage, spread2, min_separation, axis_norm, rng,
+                             exclude=None):
+    """Minimum-separation guard: free the lighter centroid of each too-close pair.
+
+    Pairs come from ``close_centroid_pairs``, closest first. For each pair neither
+    of whose members is already freed or in ``exclude``, the centroid with the lower
+    mass ``usage`` (the higher index on a tie) is freed. Each freed centroid is
+    re-seeded on a donor chosen by the revival rule in use: with ``axis_norm`` given
+    (cost-based revival) the donors with the longest axes, otherwise (mass-based
+    revival) donors sampled by mass. Donors are centroids with mass > 0 that are
+    not freed. Returns (donors, freed) arrays of equal length, or (None, None).
+    """
+    i, j, _ = close_centroid_pairs(centroids, spread2, min_separation)
+    if len(i) == 0:
+        return None, None
+    blocked = np.zeros(len(usage), dtype=bool)
+    if exclude is not None and len(exclude):
+        blocked[exclude] = True
+    freed = np.zeros(len(usage), dtype=bool)
+    order = []
+    for a, b in zip(i.tolist(), j.tolist()):
+        if blocked[a] or blocked[b] or freed[a] or freed[b]:
+            continue
+        v = a if usage[a] < usage[b] else b  # lighter one; the later index on a tie
+        freed[v] = True
+        order.append(v)
+    ok = (usage > 0) & ~freed & ~blocked
+    n = min(len(order), int(ok.sum()))
+    if n == 0:
+        return None, None
+    victims = np.asarray(order[:n], dtype=np.int64)
+    if axis_norm is not None:
+        donors = np.flatnonzero(ok)
+        donors = donors[np.argsort(-np.asarray(axis_norm)[donors].astype(np.float32),
+                                   kind="stable")][:n]
+    else:
+        u = np.maximum(rng.random_sample(len(usage)), np.finfo(np.float64).tiny)
+        keys = np.full(len(usage), -np.inf)
+        keys[ok] = np.log(usage[ok]) - np.log(-np.log(u[ok]))
+        donors = np.argsort(keys)[-n:][::-1]
+    return donors.astype(np.int64), victims
+
+
 def split_offsets(centroids, norm, mass, axes, cost):
     """Donor/child positions c -/+ s u, s = sqrt(2 |U| / (pi N))."""
     C = centroids.astype(np.float64)
@@ -485,6 +575,19 @@ class NeoEmeans:
         (default 0.05, the released behaviour) or "rm" for the decreasing
         Robbins-Monro step 1/(t+20)^0.7, which converges (research option).
     revival : "cost" (e-means default), "mass", or None.
+    min_separation : None (default, no change) or a float > 0. Minimum-separation guard
+        against duplicate ("ghost") centroids, checked with the revival (every
+        ``CHECK_UNUSED_EVERY`` updates, and not in the last epoch unless
+        ``revive_last_epoch``). Two centroids i, j are too close when
+        ``|c_i - c_j| <= min_separation * r_ij``, ``r_ij = sqrt(d * (s_i^2 + s_j^2) / 2)``,
+        s_i^2 the per-dimension within-cluster variance (see ``spread2``), d the
+        dimension: the separation in units of the typical cluster radius (``sqrt(d) * s``
+        is the RMS distance of members to their centre), so one value works in any
+        dimension. Start around 0.3 to 0.5 and watch ``n_separated``: a floor above the
+        real separation re-seeds centroids over and over. The lighter centroid
+        (lower mass) of each close pair is
+        freed and re-seeded as a split of a donor picked by the revival rule, so k is
+        unchanged. Needs ``revival`` "cost" or "mass".
     removal_cost : "auto" (default), "neo" (overlap-aware, see
         ``neo_removal_gain``) or "primary" (e-means' d2 - d1 on primary
         memberships only). Identical when alpha = beta = 0. "auto" uses
@@ -523,7 +626,7 @@ class NeoEmeans:
                  revive_last_epoch=False, finalize=True, refine_iters=0,
                  threshold_lr=0.05, adaptive_m=False, saturation_tol=0.01,
                  removal_cost="auto", secondary_weight=None, overlap_exclusion=None,
-                 exclusion_strength=1.0,
+                 exclusion_strength=1.0, min_separation=None,
                  backend="auto", seed=1234, verbose=False, overlap="budget"):
         if overlap not in ("budget", "auto"):
             raise ValueError("overlap must be 'budget' or 'auto'")
@@ -534,6 +637,15 @@ class NeoEmeans:
             raise ValueError("assign_mode must be 'batch' or 'threshold'")
         if revival not in ("cost", "mass", None):
             raise ValueError("revival must be 'cost', 'mass' or None")
+        if min_separation is not None:
+            if (isinstance(min_separation, bool) or not isinstance(min_separation, numbers.Real)
+                    or not math.isfinite(min_separation) or min_separation <= 0):
+                raise ValueError("min_separation must be None or a finite number > 0")
+            if revival is None:
+                raise ValueError("min_separation needs revival='cost' or 'mass' "
+                                 "(it re-seeds freed centroids with the revival split)")
+            min_separation = float(min_separation)
+        self.min_separation = min_separation
         if not (0 <= beta < 1) or alpha < 0:
             raise ValueError("need alpha >= 0 and 0 <= beta < 1")
         self.d, self.k = int(d), int(k)
@@ -641,10 +753,7 @@ class NeoEmeans:
 
     def spread2(self):
         """Per-cluster per-dimension within-cluster variance (EMA of primary d1 / d)."""
-        ok = self._D1n > 1e-12
-        glob = self._D1[ok].sum() / max(self._D1n[ok].sum(), 1e-12) if ok.any() else 0.0
-        s = np.where(ok, self._D1 / np.where(ok, self._D1n, 1.0), glob)
-        return (s / self.d).astype(np.float32)
+        return spread2_from(self._D1, self._D1n, self.d)
 
     def _adjust(self, dist, idx):
         return overlap_adjust(dist, idx, self._C, self.spread2(), self.overlap_exclusion,
@@ -660,6 +769,22 @@ class NeoEmeans:
                 self._rstats[:, :self.d].astype(np.float64), axis=1)
             return choose_cost_splits(removal, usage, axis_norm)
         return choose_mass_splits(self._N, self.unused_threshold, self.k, rng)
+
+    def _separate(self, rng, fresh=None):
+        """Minimum-separation guard (see ``min_separation``): re-seed ghost centroids."""
+        axis_norm = None
+        if self.revival == "cost":
+            axis_norm = self._axis_scale * np.linalg.norm(
+                self._rstats[:, :self.d].astype(np.float64), axis=1)
+        fresh = np.zeros(0, dtype=np.int64) if fresh is None else fresh
+        src, tgt = choose_separation_splits(
+            self._C, self._N.astype(np.float64), self.spread2(), self.min_separation,
+            axis_norm, rng, exclude=np.concatenate([self._recent, fresh]))
+        # centroids split now or at the previous check get one check interval to move apart
+        self._recent = fresh if src is None else np.concatenate([fresh, src, tgt])
+        if src is not None:
+            self._apply_splits(src, tgt)
+            self.n_separated += len(src)
 
     def _apply_splits(self, source, target):
         cost = self.revival == "cost"
@@ -716,6 +841,8 @@ class NeoEmeans:
         self._D1 = np.zeros(k, dtype=np.float64)   # EMA of primary d1 sums (spread)
         self._D1n = np.zeros(k, dtype=np.float64)  # EMA of primary counts
         self.n_splits = 0
+        self.n_separated = 0
+        self._recent = np.zeros(0, dtype=np.int64)
         plain = self.alpha == 0 and self.beta == 0  # e-means: one membership per row
         self.history = []
         last_dist = last_idx = None
@@ -769,9 +896,10 @@ class NeoEmeans:
                     last_dist[b:b + len(ids)], last_idx[b:b + len(ids)] = dist, idx
                 a = R.scheduled_alpha(a0, step, total)
                 decay = 1.0 - a
-                if (self.overlap_exclusion is not None or self.secondary_weight == "likelihood"
-                        or self.removal_cost == "likelihood") and mask is not None:  # per-cluster spread from primaries
-                    pr = np.flatnonzero(mask[:, 0])
+                track = (self.overlap_exclusion is not None or self.secondary_weight == "likelihood"
+                         or self.removal_cost == "likelihood") and mask is not None
+                if track or self.min_separation is not None:  # per-cluster spread from primaries
+                    pr = np.flatnonzero(mask[:, 0]) if mask is not None else np.arange(len(ids))
                     self._D1 *= decay
                     self._D1n *= decay
                     self._D1 += a * np.bincount(idx[pr, 0], weights=dist[pr, 0], minlength=k)
@@ -817,6 +945,9 @@ class NeoEmeans:
                     src, tgt = self._choose_splits(split_rng)
                     if src is not None:
                         self._apply_splits(src, tgt)
+                    if self.min_separation is not None:
+                        self._separate(split_rng, None if src is None
+                                       else np.concatenate([src, tgt]))
             self.history.append(dict(epoch=epoch, obj=obj, assignments=nassign,
                                      outliers=nout, splits=self.n_splits, m=m, saturated=nsat,
                                      time=time.perf_counter() - t0))

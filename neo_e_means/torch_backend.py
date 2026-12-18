@@ -25,7 +25,8 @@ import torch
 from . import _recipe as R
 from ._assign import stochastic_round
 from .neo_e_means import (NeoEmeans, _epoch_seed, choose_cost_splits, choose_mass_splits,
-                         exact_global_select, split_offsets)
+                         choose_separation_splits, exact_global_select, spread2_from,
+                         split_offsets)
 
 __all__ = ["NeoEmeansTorch", "default_device"]
 
@@ -331,9 +332,60 @@ class NeoEmeansTorch(NeoEmeans):
         self._lt1 = self._lt2 = None
         self._thr_step = 0
         self.n_splits = 0
+        self.n_separated = 0
+        sep = self.min_separation is not None
+        D1 = torch.zeros(k, dtype=torch.float32, device=dev)   # EMA of primary d1 sums (spread)
+        D1n = torch.zeros(k, dtype=torch.float32, device=dev)  # EMA of primary counts
         self.history = []
         last_dist = last_idx = None
         step = 0
+
+        def _choose():
+            if cost:
+                return choose_cost_splits(
+                    Rc.cpu().double().numpy(), N.cpu().double().numpy(),
+                    axis_scale * U.cpu().double().norm(dim=1).numpy())
+            return choose_mass_splits(N.cpu().numpy(), self.unused_threshold, k, split_rng)
+
+        def _apply(src, tgt):
+            s_t = torch.as_tensor(src, device=dev)
+            t_t = torch.as_tensor(tgt, device=dev)
+            norm = (axis_scale * U[s_t].cpu().double().norm(dim=1).numpy()) if cost else None
+            donor, child = split_offsets(
+                C[s_t].cpu().numpy(), norm, N[s_t].cpu().double().numpy(),
+                axes[s_t].cpu().numpy() if cost else None, cost)
+            half = N[s_t] / 2
+            N[s_t] = half
+            N[t_t] = half
+            C[s_t] = torch.as_tensor(donor, device=dev)
+            C[t_t] = torch.as_tensor(child, device=dev)
+            if cost:
+                U[s_t] /= 2
+                Rc[s_t] /= 2
+                U[t_t] = U[s_t]
+                Rc[t_t] = Rc[s_t]
+                axes[t_t] = axes[s_t]
+            D1[s_t] /= 2
+            D1[t_t] = D1[s_t]
+            D1n[s_t] /= 2
+            D1n[t_t] = D1n[s_t]
+            self.n_splits += len(src)
+
+        recent = [np.zeros(0, dtype=np.int64)]  # centroids split at the previous check
+
+        def _separate(fresh):  # minimum-separation guard (see NeoEmeans.min_separation)
+            fresh = np.zeros(0, dtype=np.int64) if fresh is None else fresh
+            src, tgt = choose_separation_splits(
+                C.cpu().numpy(), N.cpu().double().numpy(),
+                spread2_from(D1.cpu().double().numpy(), D1n.cpu().double().numpy(), d),
+                self.min_separation,
+                axis_scale * U.cpu().double().norm(dim=1).numpy() if cost else None,
+                split_rng, exclude=np.concatenate([recent[0], fresh]))
+            recent[0] = fresh if src is None else np.concatenate([fresh, src, tgt])
+            if src is not None:
+                _apply(src, tgt)
+                self.n_separated += len(src)
+
         for epoch, r in enumerate(rows):
             order_np = np.random.RandomState(_epoch_seed(self.seed, epoch)).permutation(n)
             order = torch.as_tensor(order_np, device=dev)
@@ -368,6 +420,13 @@ class NeoEmeansTorch(NeoEmeans):
                     last_idx[b:b + len(ids)] = idx
                 a = R.scheduled_alpha(a0, step, total)
                 decay = 1.0 - a
+                if sep:  # per-cluster spread from primaries
+                    D1.mul_(decay)
+                    D1n.mul_(decay)
+                    pw = w[:, 0]
+                    D1.index_add_(0, idx[:, 0], a * pw * torch.where(
+                        pw > 0, dist[:, 0], torch.zeros_like(pw)))
+                    D1n.index_add_(0, idx[:, 0], a * pw)
                 if cost:
                     p = w[:, 0]
                     lab = idx[:, 0]
@@ -401,32 +460,11 @@ class NeoEmeansTorch(NeoEmeans):
                 step += 1
                 if (self.revival is not None and step % R.CHECK_UNUSED_EVERY == 0
                         and (not last or self.revive_last_epoch)):
-                    if cost:
-                        src, tgt = choose_cost_splits(
-                            Rc.cpu().double().numpy(), N.cpu().double().numpy(),
-                            axis_scale * U.cpu().double().norm(dim=1).numpy())
-                    else:
-                        src, tgt = choose_mass_splits(N.cpu().numpy(), self.unused_threshold,
-                                                      k, split_rng)
+                    src, tgt = _choose()
                     if src is not None:
-                        s_t = torch.as_tensor(src, device=dev)
-                        t_t = torch.as_tensor(tgt, device=dev)
-                        norm = (axis_scale * U[s_t].cpu().double().norm(dim=1).numpy()) if cost else None
-                        donor, child = split_offsets(
-                            C[s_t].cpu().numpy(), norm, N[s_t].cpu().double().numpy(),
-                            axes[s_t].cpu().numpy() if cost else None, cost)
-                        half = N[s_t] / 2
-                        N[s_t] = half
-                        N[t_t] = half
-                        C[s_t] = torch.as_tensor(donor, device=dev)
-                        C[t_t] = torch.as_tensor(child, device=dev)
-                        if cost:
-                            U[s_t] /= 2
-                            Rc[s_t] /= 2
-                            U[t_t] = U[s_t]
-                            Rc[t_t] = Rc[s_t]
-                            axes[t_t] = axes[s_t]
-                        self.n_splits += len(src)
+                        _apply(src, tgt)
+                    if sep:
+                        _separate(None if src is None else np.concatenate([src, tgt]))
             obj = float(torch.stack(objs).sum().item()) if objs else 0.0
             nsat = int(nsat.item())
             self.history.append(dict(epoch=epoch, obj=obj, assignments=int(nassign.item()),

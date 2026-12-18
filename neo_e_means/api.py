@@ -169,7 +169,7 @@ class NumpyEmeans(_Compat):
         Accepted for faiss compatibility.
     **neo_kwargs
         Any ``NeoEmeans`` option, e.g. ``overlap``, ``m``, ``assign_mode``,
-        ``refine_iters``.
+        ``refine_iters``, ``min_separation`` (opt-in guard against duplicate centroids).
 
     Attributes
     ----------

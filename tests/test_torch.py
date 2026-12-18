@@ -123,3 +123,28 @@ def test_torch_invariants(case):
     assert np.isfinite(C).all()
     assert U.nnz == min(n + int(round(alpha * n)), n * k)
     assert (np.diff(U.indptr) == 0).sum() <= int(round(beta * n))
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("revival", ["cost", "mass"])
+def test_torch_min_separation(device, revival):
+    from neo_e_means import ghost_pairs
+    X, _, _, _ = make_neo_blobs(6000, 16, 8, alpha=0.0, beta=0.01, nn_dist=12.0, seed=0)
+    C0 = X[np.random.RandomState(1).permutation(len(X))[:8]]
+    kw = dict(seed=1, revival=revival, nepochs=6, device=device, precision="fp32")
+    a = NeoEmeansTorch(16, 8, 0.2, 0.01, **kw)
+    b = NeoEmeansTorch(16, 8, 0.2, 0.01, min_separation=None, **kw)
+    Ca, Ua = a.train(X, C0)
+    Cb, Ub = b.train(X, C0)
+    # atomics make index_add_ order-dependent on some devices: compare up to float noise
+    np.testing.assert_allclose(Ca, Cb, atol=1e-3)
+    assert Ua.nnz == Ub.nnz and a.n_separated == 0
+    g = NeoEmeansTorch(16, 8, 0.2, 0.01, min_separation=0.75, **kw)
+    Cg, Ug = g.train(X, C0)
+    assert Cg.shape == (8, 16) and np.isfinite(Cg).all() and g.n_separated > 0
+    if revival == "mass":  # the numpy-backend test's case: fewer duplicate pairs
+        ghosts = [len(ghost_pairs(NeoEmeansTorch(
+            16, 8, 0.2, 0.01, min_separation=ms, **dict(kw, seed=s)).train(
+            X, X[np.random.RandomState(s).permutation(len(X))[:8]])[1])[0])
+            for ms in (None, 0.375) for s in range(4)]
+        assert sum(ghosts[4:]) < sum(ghosts[:4])

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased (all defaults unchanged)
+
+- `min_separation` (default `None`, results identical to before): opt-in guard against
+  duplicate ("ghost") centroids. At each revival check, a centroid pair closer than
+  `min_separation * sqrt(d * (s_i^2 + s_j^2) / 2)` (`s^2` the per-dimension within-cluster
+  variance, `d` the dimension, so the floor is in units of the typical cluster radius and does
+  not depend on the dimension) has its lighter centroid freed and re-seeded as a split of a donor chosen by the
+  revival rule, so `k` is unchanged. Works with `revival="cost"` and `"mass"`; raises
+  `ValueError` with `revival=None`. Both the NumPy and torch backends; `n_separated` counts the
+  re-seeded centroids. New helpers `choose_separation_splits` and `close_centroid_pairs`.
+
 ## 0.2.1 (2026-12-11; all defaults unchanged)
 
 - `max_points_per_centroid` must be a positive integer (0 and negative values now raise
