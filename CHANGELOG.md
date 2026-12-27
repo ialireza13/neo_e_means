@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (default settings unchanged; `overlap="auto"` results change, see the two fixes)
+## 0.2.2 (2026-12-27; default settings unchanged, `overlap="auto"` results change: see the two fixes)
 
 - Fix: the torch backend ignored `secondary_weight`, so `secondary_weight=0` and `overlap="auto"`
   on a GPU returned the centroids of `secondary_weight=1`. It now matches the NumPy backend. It
