@@ -93,7 +93,8 @@ near-duplicate clusters that share most of their members. `neo_e_means.ghost_pai
 cluster pairs whose membership Jaccard is above 0.8; a non-empty result is worth a look.
 `overlap="auto"` lets the data decide each row's extra memberships after training (a per-cluster
 likelihood rule, threshold chosen without labels), with α as a ceiling and the βn outliers kept.
-In our benchmark it removed every ghost and raised ONMI on separated data (e.g. 0.974 vs 0.887
+If the data give no more extra memberships than chance, no row gets any.
+In our benchmark it removed the ghosts on most datasets and raised ONMI on separated data (1.000 vs 0.887
 at 9σ), but with heavy overlap (RCV1, text embeddings) it assigns fewer memberships than the
 truth and loses on ONMI. Default: `overlap="budget"` (unchanged). Rule of thumb: try `"auto"`
 when `ghost_pairs` reports duplicates or the clusters are expected to be mostly separate; keep

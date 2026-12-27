@@ -608,8 +608,10 @@ class NeoEmeans:
         memberships, as NEO-K-Means. "auto" (experimental) decides each row's
         extra memberships from the data after training, with alpha as a
         ceiling, so separated clusters get no forced overlap and no duplicate
-        ("ghost") clusters. It suits separated or lightly overlapping data; with
-        heavy overlap it tends to assign fewer memberships than the truth. See
+        ("ghost") clusters. If the data give no more extras than chance, no row
+        gets any (checked with ``secondary_weight=0``, the default here). It
+        suits separated or lightly overlapping data; with heavy overlap it
+        tends to assign fewer memberships than the truth. See
         ``neo_e_means._overlap`` and ``ghost_pairs``.
     overlap_exclusion : None, "bimodal" or "penalty" (see ``overlap_adjust``):
         restrict secondary memberships to centroids that are distinct from the
@@ -693,13 +695,18 @@ class NeoEmeans:
         """overlap="auto": replace the budgeted memberships by data-decided ones."""
         if self.overlap != "auto" or self.U is None:
             return
-        from ._overlap import auto_overlap
+        from ._overlap import AUTO_MIN_EXCESS, auto_overlap
         keep = np.diff(self.U.indptr) > 0          # keep NEO's beta n outliers
+        # overlap in training moves the centroids off their clusters, and a reflection about
+        # them is then no reference without overlap: no check against chance in that case
+        need = AUTO_MIN_EXCESS if self.secondary_weight == 0 else 0
         backend = self.backend if self.backend in ("numpy", "faiss") else "auto"
-        self.U, eps, logv = auto_overlap(x, self.centroids, keep, self.alpha, backend=backend)
+        info = {}
+        self.U, eps, logv = auto_overlap(x, self.centroids, keep, self.alpha, backend=backend,
+                                         min_excess=need, info=info)
         self._auto_logv = logv
         n = x.shape[0]
-        self.overlap_info = dict(eps=eps, extra_per_row=(self.U.nnz - int(keep.sum())) / n)
+        self.overlap_info = dict(eps=eps, extra_per_row=(self.U.nnz - int(keep.sum())) / n, **info)
 
     # -- assignment ---------------------------------------------------------
 

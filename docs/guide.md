@@ -40,13 +40,20 @@ When you do not know `alpha`, prefer giving a generous ceiling with `overlap="au
 **Let the data decide the extra memberships.** With `overlap="auto"` (experimental),
 `alpha` becomes a ceiling: after training, each row joins further clusters only when a
 per-cluster likelihood rule says it fits them nearly as well as its nearest one. The rule's
-threshold is picked without labels. The `beta` outliers stay exact.
+threshold is picked without labels. If the data give no more extra memberships than chance
+would, every row keeps only its nearest cluster. The `beta` outliers stay exact.
 
 ```python
 em = NumpyEmeans(d, k, nepochs=3, alpha=0.5, beta=0.01, overlap="auto")
 em.train(x)
-em.model.overlap_info      # chosen threshold and extra memberships per row
+em.model.overlap_info      # chosen threshold, extra memberships per row, excess over chance
 ```
+
+`overlap_info["excess"]` is how many more extra memberships per row the data give than chance.
+Below 0.02 no overlap was found, no extras are added, and `eps` is `-inf`. Clusters about 4
+standard deviations apart look the same as overlapping ones to this check, so there the ceiling
+`alpha` still decides how many extras are added. The check is made only with
+`secondary_weight=0` (the default of `overlap="auto"`).
 
 Use `"auto"` when the clusters are expected to be mostly separate or when the duplicate
 check below finds pairs. Keep the default `"budget"` when most points truly belong to

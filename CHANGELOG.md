@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.3 (2026-12-27; default settings unchanged, `overlap="auto"` results change)
+
+- Fix: `overlap="auto"` no longer adds memberships that chance explains. On separated clusters 6 to 10
+  standard deviations apart it added up to 0.9 extra memberships per row and could blur more than
+  half of the groups. It now compares the rows with their reflections about the nearest centroid,
+  which keep each cluster's shape but not the overlap, and adds extras only if the rows get at
+  least 0.02 more per row. Otherwise every row keeps its nearest cluster, and `overlap_info["eps"]`
+  is `-inf`. When the check finds overlap, the memberships are the same as before.
+  `overlap_info["excess"]` holds the measured value. Costs one more nearest-centroid search.
+  Not applied with a nonzero `secondary_weight`, where the centroids are off their clusters' centers.
+
 ## 0.2.2 (2026-12-27; default settings unchanged, `overlap="auto"` results change: see the two fixes)
 
 - Fix: the torch backend ignored `secondary_weight`, so `secondary_weight=0` and `overlap="auto"`
