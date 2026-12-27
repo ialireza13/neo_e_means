@@ -73,3 +73,22 @@ def test_auto_assign_new_rows():
     assert V.shape == (1000, 5)
     assert (np.diff(V.indptr) == 0).sum() == 10                 # beta of the new rows
     assert V.nnz - 990 <= 100                                     # alpha ceiling
+
+
+def test_auto_removal_cost_follows_secondary_weight():
+    assert NeoEmeans(4, 3, 1.0).removal_cost == "neo"
+    assert NeoEmeans(4, 3, 0.1).removal_cost == "primary"
+    assert NeoEmeans(4, 3, 1.0, secondary_weight=0.5).removal_cost == "neo"
+    assert NeoEmeans(4, 3, 1.0, secondary_weight=0.0).removal_cost == "primary"
+    assert NeoEmeans(4, 3, 1.0, overlap="auto").removal_cost == "primary"
+    assert NeoEmeans(4, 3, 1.0, secondary_weight=0.0, removal_cost="neo").removal_cost == "neo"
+
+
+def test_primary_centroids_find_every_group_at_high_alpha():
+    """With the overlap-aware removal cost, revival stalled and w=0 missed groups at alpha=1."""
+    for seed in range(5):
+        X, _, T, _ = make_neo_blobs(20000, 32, 16, alpha=0.0, beta=0.01, nn_dist=9.0, seed=seed)
+        C0 = X[np.random.RandomState(seed).permutation(len(X))[:16]]
+        C, _ = NeoEmeans(32, 16, 1.0, 0.01, seed=seed, secondary_weight=0.0).train(X, C0)
+        nearest = np.sqrt(((T[:, None] - C[None]) ** 2).sum(-1)).min(1)
+        assert nearest.max() < 1.0

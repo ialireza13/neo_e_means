@@ -148,3 +148,30 @@ def test_torch_min_separation(device, revival):
             X, X[np.random.RandomState(s).permutation(len(X))[:8]])[1])[0])
             for ms in (None, 0.375) for s in range(4)]
         assert sum(ghosts[4:]) < sum(ghosts[:4])
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("kw", [dict(secondary_weight=0.0), dict(secondary_weight=0.5),
+                                dict(overlap="auto"), dict(overlap="auto", secondary_weight=0.5)],
+                         ids=["w0", "w0.5", "auto", "auto-w0.5"])
+@pytest.mark.parametrize("alpha", [0.1, 1.0])
+def test_torch_secondary_weight_matches_numpy(device, kw, alpha):
+    """The torch backend used to ignore secondary_weight (w=0 returned the w=1 centroids)."""
+    X, _, _, _ = make_neo_blobs(20000, 32, 16, alpha=0.0, beta=0.01, nn_dist=9.0, seed=0)
+    a = NeoEmeans(32, 16, alpha, 0.01, nepochs=3, seed=1, **kw)
+    ca, Ua = a.train(X)
+    b = NeoEmeansTorch(32, 16, alpha, 0.01, nepochs=3, seed=1, device=device, precision="fp32", **kw)
+    cb, Ub = b.train(X)
+    assert b.n_splits == a.n_splits
+    np.testing.assert_allclose(cb, ca, atol=1e-3)
+    assert (Ua != Ub).nnz <= 1e-3 * Ua.nnz
+    base, _ = NeoEmeansTorch(32, 16, alpha, 0.01, nepochs=3, seed=1, device=device,
+                             precision="fp32").train(X)
+    assert np.abs(cb - base).max() > 0.05                       # the option has an effect
+
+
+def test_torch_rejects_unsupported_options():
+    for kw in (dict(secondary_weight="likelihood"), dict(removal_cost="likelihood"),
+               dict(overlap_exclusion="bimodal")):
+        with pytest.raises(ValueError, match="torch backend"):
+            NeoEmeansTorch(4, 3, 0.1, 0.01, device="cpu", **kw)

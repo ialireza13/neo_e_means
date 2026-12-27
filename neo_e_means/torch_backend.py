@@ -175,6 +175,26 @@ def _smallest_mask_t(v, count):
     return sel
 
 
+_MEANS_CHUNK = 1 << 22  # memberships per block of the weighted final means
+
+
+def _primary_mask_t(x, C, rows, cols):
+    """Which memberships (rows[i], cols[i]) are primary: the row's nearest assigned centroid
+    under C (ties by the smaller id), as ``split_primary`` on the CPU."""
+    dd = torch.empty(rows.numel(), dtype=torch.float32, device=rows.device)
+    for b in range(0, rows.numel(), _MEANS_CHUNK):
+        diff = x[rows[b:b + _MEANS_CHUNK]] - C[cols[b:b + _MEANS_CHUNK]]
+        dd[b:b + _MEANS_CHUNK] = (diff * diff).sum(1)
+    n = x.shape[0]
+    best = torch.full((n,), float("inf"), device=rows.device).scatter_reduce_(
+        0, rows, dd, "amin")
+    near = dd <= best[rows]
+    k = C.shape[0]
+    first = torch.full((n,), k, dtype=torch.int64, device=rows.device).scatter_reduce_(
+        0, rows, torch.where(near, cols, k), "amin")
+    return near & (cols == first[rows])
+
+
 def exact_global_select_t(dist, idx, k, n_alpha, n_beta, search_rows):
     """Device version of ``exact_global_select`` (same rule, same widening).
 
@@ -242,12 +262,21 @@ class NeoEmeansTorch(NeoEmeans):
     ``precision`` of the distance computation: "fp32" (exact), "tf32" (CUDA
     tensor cores), "bf16" or "fp16". Default: "tf32" on CUDA, "fp32"
     elsewhere. Norms, selection, statistics and the EMA always stay FP32.
+
+    Not supported here (``ValueError``; use ``NeoEmeans``): ``secondary_weight="likelihood"``,
+    ``removal_cost="likelihood"`` and ``overlap_exclusion``.
     """
 
     def __init__(self, d, k, alpha=0.0, beta=0.0, nepochs=5, *, device=None,
                  precision=None, **kw):
         kw.setdefault("backend", "torch")
         super().__init__(d, k, alpha, beta, nepochs, **kw)
+        for name, bad in (("secondary_weight", self.secondary_weight == "likelihood"),
+                          ("removal_cost", self.removal_cost == "likelihood"),
+                          ("overlap_exclusion", self.overlap_exclusion is not None)):
+            if bad:
+                raise ValueError("%s=%r is not supported by the torch backend; use the NumPy "
+                                 "backend (NeoEmeans)" % (name, getattr(self, name)))
         self.device = torch.device(device or default_device())
         self.precision = precision or ("tf32" if self.device.type == "cuda" else "fp32")
 
@@ -320,6 +349,7 @@ class NeoEmeansTorch(NeoEmeans):
         sums, counts = sums_k[:k], counts_k[:k]
         ones = torch.ones(0, dtype=torch.float32, device=dev)
         cost = self.revival == "cost"
+        sw = self.secondary_weight
         if cost:
             ax = split_rng.standard_normal((k, d))
             axes = torch.as_tensor((ax / np.linalg.norm(ax, axis=1, keepdims=True)).astype(np.float32),
@@ -403,14 +433,24 @@ class NeoEmeansTorch(NeoEmeans):
                 dist, idx = _topm(xb, C, (C * C).sum(1), m, self.precision)
                 mask = self._select_t(dist, rng)
                 w = mask.to(torch.float32)
-                # one flat index_add over all candidate pairs; non-members go to slot k
-                lab = torch.where(mask, idx, k).view(-1)
                 sums_k.zero_()
                 counts_k.zero_()
-                sums_k.index_add_(0, lab, xb.repeat_interleave(m, dim=0))
-                if ones.numel() < lab.numel():
-                    ones = torch.ones(lab.numel(), dtype=torch.float32, device=dev)
-                counts_k.index_add_(0, lab, ones[:lab.numel()])
+                if sw == 1.0:
+                    # one flat index_add over all candidate pairs; non-members go to slot k
+                    lab = torch.where(mask, idx, k).view(-1)
+                    sums_k.index_add_(0, lab, xb.repeat_interleave(m, dim=0))
+                    if ones.numel() < lab.numel():
+                        ones = torch.ones(lab.numel(), dtype=torch.float32, device=dev)
+                    counts_k.index_add_(0, lab, ones[:lab.numel()])
+                else:
+                    if sw > 0 and m > 1:  # secondaries first, scaled, then the primaries
+                        lab = torch.where(mask[:, 1:], idx[:, 1:], k).reshape(-1)
+                        sums_k.index_add_(0, lab, xb.repeat_interleave(m - 1, dim=0), alpha=sw)
+                        counts_k.index_add_(0, lab, torch.full((lab.numel(),), sw, device=dev))
+                    # an assigned row always holds its nearest candidate (column 0): the primary
+                    lab = torch.where(mask[:, 0], idx[:, 0], k)
+                    sums_k.index_add_(0, lab, xb)
+                    counts_k.index_add_(0, lab, torch.ones(len(ids), device=dev))
                 objs.append((dist * w).sum())
                 nassign += mask.sum()
                 nsat += mask.all(dim=1).sum()
@@ -454,7 +494,7 @@ class NeoEmeansTorch(NeoEmeans):
                 N.mul_(decay)
                 mass = N + a * counts
                 wgt = torch.where(counts > 0, a * counts / mass, torch.zeros_like(mass))
-                mean = sums / counts.clamp_min(1)[:, None]
+                mean = sums / counts.clamp_min(1 if sw == 1.0 else 1e-30)[:, None]
                 C.add_(wgt[:, None] * (mean - C))
                 N.copy_(mass)
                 step += 1
@@ -507,9 +547,17 @@ class NeoEmeansTorch(NeoEmeans):
             src_rows = order[rr_t]
             S = torch.zeros((k, d), dtype=torch.float32, device=dev)
             cnt = torch.zeros(k, dtype=torch.float32, device=dev)
-            S.index_add_(0, lab, x_t[src_rows])
-            cnt.index_add_(0, lab, torch.ones_like(lab, dtype=torch.float32))
-            C = torch.where(cnt[:, None] > 0, S / cnt.clamp_min(1)[:, None], C)
+            if sw == 1.0:
+                S.index_add_(0, lab, x_t[src_rows])
+                cnt.index_add_(0, lab, torch.ones_like(lab, dtype=torch.float32))
+            else:
+                wt = torch.where(_primary_mask_t(x_t, C, src_rows, lab), 1.0, sw)
+                for b in range(0, lab.numel(), _MEANS_CHUNK):
+                    lb, wb = lab[b:b + _MEANS_CHUNK], wt[b:b + _MEANS_CHUNK]
+                    S.index_add_(0, lb, x_t[src_rows[b:b + _MEANS_CHUNK]] * wb[:, None])
+                    cnt.index_add_(0, lb, wb)
+            C = torch.where(cnt[:, None] > 0,
+                            S / cnt.clamp_min(1 if sw == 1.0 else 1e-30)[:, None], C)
             import scipy.sparse as sp
             r_np, c_np = src_rows.cpu().numpy(), lab.cpu().numpy()
             self.U = sp.csr_matrix((np.ones(len(r_np), dtype=bool), (r_np, c_np)), shape=(n, k))

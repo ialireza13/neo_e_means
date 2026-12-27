@@ -1,7 +1,14 @@
 # Changelog
 
-## Unreleased (all defaults unchanged)
+## Unreleased (default settings unchanged; `overlap="auto"` results change, see the two fixes)
 
+- Fix: the torch backend ignored `secondary_weight`, so `secondary_weight=0` and `overlap="auto"`
+  on a GPU returned the centroids of `secondary_weight=1`. It now matches the NumPy backend. It
+  raises `ValueError` for `secondary_weight="likelihood"`, `removal_cost="likelihood"` and
+  `overlap_exclusion`, which it does not implement (they were ignored, or treated as another option).
+- Fix: `removal_cost="auto"` now means `"primary"` whenever `secondary_weight=0` (also the default
+  of `overlap="auto"`). For alpha >= 0.5 it chose the overlap-aware cost, which protected duplicate
+  centroids that the update no longer uses: revival stalled and groups were missed.
 - `min_separation` (default `None`, results identical to before): opt-in guard against
   duplicate ("ghost") centroids. At each revival check, a centroid pair closer than
   `min_separation * sqrt(d * (s_i^2 + s_j^2) / 2)` (`s^2` the per-dimension within-cluster

@@ -595,7 +595,8 @@ class NeoEmeans:
         accounting makes duplicate centroids look expensive to remove (their
         shared memberships are cheap) and revival stalls (F1 0.91 vs 0.96 at
         n=1e6, k=256, alpha=0.1); at high overlap the primary-only cost churns
-        clusters (F1 0.340 vs 0.357 on yeast, alpha=3.2). "likelihood" prices
+        clusters (F1 0.340 vs 0.357 on yeast, alpha=3.2). With ``secondary_weight=0``
+        (also the default of ``overlap="auto"``) "auto" is always "primary". "likelihood" prices
         memberships with the weights of ``secondary_weight="likelihood"`` (see
         ``likelihood_removal_gain``); research option.
     secondary_weight : weight of secondary memberships (all but a row's nearest
@@ -662,7 +663,10 @@ class NeoEmeans:
         if removal_cost not in ("auto", "neo", "primary", "likelihood"):
             raise ValueError("removal_cost must be 'auto', 'neo', 'primary' or 'likelihood'")
         if removal_cost == "auto":
-            removal_cost = "neo" if self.alpha >= AUTO_NEO_COST_MIN_ALPHA else "primary"
+            # centroids that ignore secondary memberships need the cost that ignores them too:
+            # "neo" protects duplicates through their shared memberships and revival stalls
+            removal_cost = ("neo" if self.alpha >= AUTO_NEO_COST_MIN_ALPHA
+                            and secondary_weight != 0 else "primary")
         self.removal_cost = removal_cost
         if secondary_weight != "likelihood" and not 0.0 <= float(secondary_weight) <= 1.0:
             raise ValueError("secondary_weight must be in [0, 1] or 'likelihood'")
